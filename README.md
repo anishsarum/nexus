@@ -69,6 +69,35 @@ For the Python backend, add your Finnhub API key to `backend/python/.env` (which
 FINNHUB_API_KEY=your_finnhub_api_key_here
 ```
 
+### Backend smoke tests
+
+Use Node.js 22 (with npm) and a running local Docker Engine or Docker Desktop with
+Docker Compose v2.20 or newer. From the repository root, run the same commands as CI:
+
+```sh
+cd backend
+npm ci
+npm test
+```
+
+- `npm run test:api` compiles the TypeScript and mounts the real watchlist router
+  on an ephemeral loopback HTTP server. It checks that a request without
+  credentials returns HTTP 401. This test does not require Docker.
+- `npm run test:mongo` starts MongoDB 8.0 via `backend/test/compose.mongo.yml`,
+  waits for it to be healthy, and checks a Mongoose write/read roundtrip. Each
+  run gets its own Compose project and an automatically assigned loopback port.
+  Docker may need to pull the image on the first run.
+
+No application stack, market provider, secrets, or production MongoDB URI is
+needed. The tests close their server and database connections and remove the
+test container, network, and volumes when finished, including after test
+failures. If the run is forcibly interrupted, use the Compose project name
+reported by the Mongo test to clean up from `backend/`:
+
+```sh
+docker compose -f test/compose.mongo.yml -p "<reported-project-name>" down --volumes
+```
+
 ### Production
 Run with production settings only:
 
