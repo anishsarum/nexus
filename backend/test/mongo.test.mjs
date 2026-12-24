@@ -98,8 +98,9 @@ test('Disposable MongoDB integration', async (t) => {
         priceCents: 6_000_000,
         sessionDate: '2025-01-03',
         closedAt: '2025-01-03T21:00:00Z',
+        splitEpoch: 'AAPL:initial',
+        asOfMs: Date.parse('2025-01-04T12:00:00Z'),
       },
-      executedAtMs: Date.parse('2025-01-04T12:00:00Z'),
     };
     const initial = { cashCents: 10_000_000, holdings: [] };
     assert.deepEqual(await repository.getPortfolio(command.portfolioId), initial);
@@ -143,7 +144,7 @@ test('Disposable MongoDB integration', async (t) => {
       priceCents: 6_000_000,
       notionalCents: 6_000_000,
       basisReleasedCents: 0,
-      executedAtMs: command.executedAtMs,
+      executedAtMs: command.quote.asOfMs,
       sessionDate: command.quote.sessionDate,
       closedAt: command.quote.closedAt,
     });
@@ -154,11 +155,11 @@ test('Disposable MongoDB integration', async (t) => {
       priceCents: 2_000_000,
       sessionDate: '2025-01-06',
       closedAt: '2025-01-06T21:00:00Z',
+      asOfMs: Date.parse('2025-01-07T12:00:00Z'),
     };
     const laterOrder = {
       ...replayOrder,
       quote: laterQuote,
-      executedAtMs: Date.parse('2025-01-07T12:00:00Z'),
     };
     const later = await repository.commit({ ...laterOrder, orderId: 'later' });
     assert.ok(later.ok);
@@ -195,6 +196,177 @@ test('Disposable MongoDB integration', async (t) => {
     );
   });
 
+  await t.test('open positions enforce their persisted share basis', async (t) => {
+    const { createMongoOrderRepository } = await import(
+      '../dist/trading/mongo-order-repository.js'
+    );
+    const connection = mongoose.createConnection(`${mongoUrl}/nexus_position_basis`, mongoOptions);
+    t.after(() => connection.destroy());
+    const repository = createMongoOrderRepository(connection);
+    await repository.initialize();
+    const portfolios = connection.db.collection('paper_portfolios_v1');
+    const outcomes = connection.db.collection('paper_order_outcomes_v1');
+    const symbol = 'AAPL';
+    const initialOrder = {
+      orderId: 'open',
+      intent: { side: 'buy', symbol, quantity: 3 },
+      quote: {
+        symbol,
+        priceCents: 2500,
+        sessionDate: '2025-01-03',
+        closedAt: '2025-01-03T21:00:00Z',
+        splitEpoch: 'AAPL:initial',
+        asOfMs: Date.parse('2025-01-04T12:00:00Z'),
+      },
+    };
+    const rejection = { ok: false, error: 'POSITION_BASIS_CHANGED' };
+
+    for (const [portfolioId, priceCents] of [
+      ['split', 1250],
+      ['reverse-split', 25000],
+      ['legacy', 2500],
+    ]) {
+      const open = { ...initialOrder, portfolioId };
+      let original;
+      if (portfolioId === 'legacy') {
+        await portfolios.insertOne({
+          _id: portfolioId,
+          cashCents: 100000,
+          holdings: [{ symbol, quantity: 3, basisCents: 7500 }],
+        });
+      } else {
+        original = await repository.commit(open);
+        assert.ok(original.ok);
+        assert.deepEqual((await portfolios.findOne({ _id: portfolioId })).splitEpochs, {
+          [symbol]: open.quote.splitEpoch,
+        });
+      }
+      const before = await portfolios.findOne({ _id: portfolioId });
+      const priorOutcomes = await outcomes.find({ portfolioId }).toArray();
+      // Months later the valid close is recent, but the split and the position are not.
+      const delayed = {
+        ...open,
+        quote: {
+          ...open.quote,
+          priceCents,
+          sessionDate: '2025-11-28',
+          closedAt: '2025-11-28T18:00:00Z',
+          splitEpoch: `AAPL:${portfolioId}`,
+          asOfMs: Date.parse('2025-11-29T16:00:00Z'),
+        },
+      };
+      const expected = [...priorOutcomes];
+      for (const side of ['buy', 'sell']) {
+        const orderId = `blocked-${side}`;
+        const intent = { side, symbol, quantity: 1 };
+        const command = { ...delayed, orderId, intent };
+        assert.deepEqual(await repository.commit(command), rejection);
+        assert.deepEqual(await repository.commit({ ...open, orderId, intent }), rejection);
+        const recorded = await outcomes.findOne({ portfolioId, orderId });
+        assert.deepEqual(recorded.outcome, rejection);
+        assert.deepEqual(recorded.intent, intent);
+        expected.push(recorded);
+      }
+      if (original) assert.deepEqual(await repository.commit(delayed), original);
+      assert.deepEqual(await portfolios.findOne({ _id: portfolioId }), before);
+      assert.deepEqual(await outcomes.find({ portfolioId }).sort({ _id: 1 }).toArray(), expected);
+    }
+
+    const portfolioId = 'reopened';
+    const open = { ...initialOrder, portfolioId };
+    assert.ok((await repository.commit(open)).ok);
+    const partial = {
+      ...open,
+      orderId: 'partial',
+      intent: { side: 'sell', symbol, quantity: 1 },
+    };
+    assert.ok((await repository.commit(partial)).ok);
+    assert.deepEqual((await portfolios.findOne({ _id: portfolioId })).splitEpochs, {
+      [symbol]: open.quote.splitEpoch,
+    });
+    const close = { ...partial, orderId: 'close', intent: { ...partial.intent, quantity: 2 } };
+    const closed = await repository.commit(close);
+    assert.ok(closed.ok);
+    assert.deepEqual(closed.portfolio.holdings, []);
+    assert.deepEqual((await portfolios.findOne({ _id: portfolioId })).splitEpochs, {});
+
+    const reopen = {
+      ...open,
+      orderId: 'reopen',
+      quote: {
+        ...open.quote,
+        priceCents: 1250,
+        sessionDate: '2025-01-06',
+        closedAt: '2025-01-06T21:00:00Z',
+        splitEpoch: 'AAPL:next',
+        asOfMs: Date.parse('2025-01-07T12:00:00Z'),
+      },
+    };
+    const reopened = await repository.commit(reopen);
+    assert.ok(reopened.ok);
+    assert.deepEqual(reopened.portfolio.holdings, [{ symbol, quantity: 3, basisCents: 3750 }]);
+    assert.deepEqual((await portfolios.findOne({ _id: portfolioId })).splitEpochs, {
+      [symbol]: reopen.quote.splitEpoch,
+    });
+    assert.deepEqual(await repository.commit({ ...close, quote: reopen.quote }), closed);
+    assert.deepEqual(await repository.getPortfolio(portfolioId), reopened.portfolio);
+
+    const delayedId = 'queued-before-split';
+    const preSplit = { ...initialOrder, portfolioId: delayedId, orderId: 'queued-buy' };
+    const gate = Promise.withResolvers();
+    const queued = gate.promise.then(() => repository.commit(preSplit));
+    const postSplit = { ...reopen, portfolioId: delayedId };
+    const invalid = { ok: false, error: 'INVALID_INPUT' };
+    for (const quote of [
+      { ...postSplit.quote, asOfMs: undefined },
+      { ...postSplit.quote, asOfMs: Date.parse(postSplit.quote.closedAt) - 1 },
+      { ...postSplit.quote, splitEpoch: '' },
+    ]) {
+      assert.deepEqual(
+        await repository.commit({ ...postSplit, orderId: randomUUID(), quote }),
+        invalid
+      );
+    }
+    assert.equal(await portfolios.findOne({ _id: delayedId }), null);
+    const bought = await repository.commit(postSplit);
+    assert.ok(bought.ok);
+    const liquidation = {
+      ...postSplit,
+      orderId: 'liquidate',
+      intent: { ...postSplit.intent, side: 'sell' },
+      quote: { ...postSplit.quote, asOfMs: postSplit.quote.asOfMs + 1000 },
+    };
+    const liquidated = await repository.commit(liquidation);
+    assert.ok(liquidated.ok);
+    assert.deepEqual(liquidated.portfolio.holdings, []);
+    const flat = await portfolios.findOne({ _id: delayedId });
+    assert.deepEqual(flat.executionWatermarks, {
+      [symbol]: { asOfMs: liquidation.quote.asOfMs, splitEpoch: liquidation.quote.splitEpoch },
+    });
+
+    const stale = { ok: false, error: 'STALE_EXECUTION_QUOTE' };
+    gate.resolve();
+    assert.deepEqual(await queued, stale);
+    assert.deepEqual(
+      await repository.commit({
+        ...preSplit,
+        orderId: 'equal-cutoff',
+        quote: { ...preSplit.quote, asOfMs: liquidation.quote.asOfMs },
+      }),
+      stale
+    );
+    const freshQuote = { ...postSplit.quote, asOfMs: liquidation.quote.asOfMs + 1000 };
+    assert.deepEqual(await repository.commit({ ...preSplit, quote: freshQuote }), stale);
+    assert.deepEqual(await portfolios.findOne({ _id: delayedId }), flat);
+    assert.deepEqual(
+      (await outcomes.findOne({ portfolioId: delayedId, orderId: preSplit.orderId })).outcome,
+      stale
+    );
+    const fresh = await repository.commit({ ...preSplit, orderId: 'fresh-buy', quote: freshQuote });
+    assert.ok(fresh.ok);
+    assert.deepEqual(await repository.commit({ ...preSplit, quote: freshQuote }), stale);
+  });
+
   await t.test('authenticated trades preserve the buy baseline with server quotes', async (t) => {
     const jwtSecret = randomUUID();
     process.env.JWT_SECRET = jwtSecret;
@@ -216,9 +388,13 @@ test('Disposable MongoDB integration', async (t) => {
       _id: portfolioId,
       cashCents: 100000,
       holdings: [{ symbol, quantity: 3, basisCents: 12000 }],
+      splitEpochs: { [symbol]: 'AAPL:initial' },
     });
     const token = jwt.sign({ userId: portfolioId }, jwtSecret, { noTimestamp: true });
     let marketOnline = true;
+    let splitEpoch = 'AAPL:initial';
+    const initialAsOf = '2025-11-29T15:59:59.500Z';
+    let asOf = initialAsOf;
     let quoteCalls = 0;
     const getQuote = adapter.createTradeQuoteProvider('http://market-data:8000', async () => {
       quoteCalls++;
@@ -228,6 +404,8 @@ test('Disposable MongoDB integration', async (t) => {
         price: '25.00',
         sessionDate: '2025-11-28',
         closedAt: '2025-11-28T18:00:00Z',
+        splitEpoch,
+        asOf,
       });
     });
 
@@ -263,7 +441,12 @@ test('Disposable MongoDB integration', async (t) => {
     assert.equal(response.status, 200);
     const buy = await response.json();
     assert.equal(buy.fill.priceCents, 2500);
-    assert.equal(buy.portfolio.cash, 950);
+    assert.equal(buy.fill.executedAtMs, Date.parse(initialAsOf));
+    assert.deepEqual(buy.portfolio, {
+      cash: 950,
+      holdings: [{ symbol, quantity: 5, avgPrice: 34 }],
+    });
+    assert.equal(Object.hasOwn(buy.fill, 'splitEpoch'), false);
     const persisted = await positions.findOne({ _id: portfolioId });
     assert.equal(persisted.cashCents, 95000);
     assert.equal(persisted.holdings[0].quantity, 5);
@@ -281,10 +464,49 @@ test('Disposable MongoDB integration', async (t) => {
     assert.deepEqual(await (await request('')).json(), buy.portfolio);
 
     marketOnline = true;
+    splitEpoch = undefined;
+    assert.equal((await request('/sell', sellOrder)).status, 503);
+    assert.equal(await outcomes.countDocuments({ portfolioId }), 1);
+    assert.deepEqual(await positions.findOne({ _id: portfolioId }), persisted);
+
+    splitEpoch = 'AAPL:initial';
+    for (const invalidAsOf of [undefined, 'not-a-timestamp']) {
+      asOf = invalidAsOf;
+      const invalidQuote = await request('/sell', sellOrder);
+      assert.equal(invalidQuote.status, 503);
+      assert.equal((await invalidQuote.json()).code, 'QUOTE_UNAVAILABLE');
+    }
+    assert.equal(await outcomes.countDocuments({ portfolioId }), 1);
+    assert.deepEqual(await positions.findOne({ _id: portfolioId }), persisted);
+
+    splitEpoch = 'AAPL:after-split';
+    asOf = initialAsOf;
+    const stale = await request('/sell', { ...sellOrder, orderId: randomUUID() });
+    assert.equal(stale.status, 409);
+    assert.equal((await stale.json()).code, 'STALE_EXECUTION_QUOTE');
+
+    asOf = '2025-11-29T16:00:00.000Z';
+    const changedOrder = { ...sellOrder, orderId: randomUUID() };
+    const changed = await request('/sell', changedOrder);
+    assert.equal(changed.status, 409);
+    const rejection = await changed.json();
+    assert.equal(rejection.code, 'POSITION_BASIS_CHANGED');
+    assert.deepEqual(await positions.findOne({ _id: portfolioId }), persisted);
+    assert.equal(await outcomes.countDocuments({ portfolioId }), 3);
+
+    marketOnline = false;
+    const callsBeforeReplay = quoteCalls;
+    const retry = await request('/sell', changedOrder);
+    assert.equal(retry.status, 409);
+    assert.deepEqual(await retry.json(), rejection);
+    assert.equal(quoteCalls, callsBeforeReplay);
+
+    marketOnline = true;
+    splitEpoch = 'AAPL:initial';
     const sold = await request('/sell', sellOrder);
     assert.equal(sold.status, 200);
     assert.deepEqual(await (await request('')).json(), { cash: 1075, holdings: [] });
-    assert.equal(await outcomes.countDocuments({ portfolioId }), 2);
+    assert.equal(await outcomes.countDocuments({ portfolioId }), 4);
     assert.equal((await legacy.findOne({ user })).cash, 123);
   });
 });

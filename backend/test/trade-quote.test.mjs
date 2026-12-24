@@ -8,6 +8,8 @@ const fridayClose = {
   price: '102.005',
   sessionDate: '2025-11-28',
   closedAt: '2025-11-28T18:00:00Z',
+  splitEpoch: 'AAPL:Basis_2.0-1',
+  asOf: saturday,
 };
 
 const provider = (body, status = 200) =>
@@ -26,6 +28,8 @@ test('quote adapter returns a verified close in integer cents, rounding half up'
       priceCents: 10201,
       sessionDate: '2025-11-28',
       closedAt: '2025-11-28T18:00:00Z',
+      splitEpoch: fridayClose.splitEpoch,
+      asOfMs: Date.parse(saturday),
     },
   });
 });
@@ -45,6 +49,55 @@ test('quote adapter rejects malformed, mismatched and not-yet-completed quotes',
       code: 'QUOTE_UNAVAILABLE',
     });
   }
+});
+
+test('quote adapter requires an opaque ASCII split epoch up to 128 characters', async () => {
+  for (const splitEpoch of [undefined, null, 123, '', 'A'.repeat(129), 'é', 'a b', 'a\n', 'a/b']) {
+    assert.deepEqual(await provider({ ...fridayClose, splitEpoch })('AAPL', saturday), {
+      ok: false,
+      code: 'QUOTE_UNAVAILABLE',
+    });
+  }
+  for (const splitEpoch of ['A', 'z'.repeat(128)]) {
+    const result = await provider({ ...fridayClose, splitEpoch })('AAPL', saturday);
+    assert.equal(result.ok, true);
+    assert.equal(result.quote.splitEpoch, splitEpoch);
+  }
+});
+
+test('quote adapter requires a UTC Z cutoff within two seconds of the request', async () => {
+  for (const asOf of [
+    undefined,
+    null,
+    1764432000000,
+    '2025-11-29',
+    '2025-11-29T16:00:00+00:00',
+    '2025-11-31T16:00:00Z',
+    '2025-11-29T15:59:57.999999Z',
+    '2025-11-29T16:00:00.000001Z',
+  ]) {
+    assert.deepEqual(await provider({ ...fridayClose, asOf })('AAPL', saturday), {
+      ok: false,
+      code: 'QUOTE_UNAVAILABLE',
+    });
+  }
+  for (const asOf of ['2025-11-29T15:59:58Z', '2025-11-29T15:59:59.123456Z']) {
+    const result = await provider({ ...fridayClose, asOf })('AAPL', saturday);
+    assert.equal(result.ok, true);
+    assert.equal(result.quote.asOfMs, Date.parse(asOf));
+  }
+});
+
+test('quote adapter rejects a close after the effective cutoff even before the request', async () => {
+  assert.deepEqual(
+    await provider({
+      ...fridayClose,
+      sessionDate: '2025-11-29',
+      closedAt: '2025-11-29T15:59:59.123457Z',
+      asOf: '2025-11-29T15:59:59.123456Z',
+    })('AAPL', saturday),
+    { ok: false, code: 'QUOTE_UNAVAILABLE' }
+  );
 });
 
 test('quote adapter reports unavailable upstreams separately from unsupported symbols', async () => {

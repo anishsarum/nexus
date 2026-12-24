@@ -14,6 +14,8 @@ const errors = {
   INSUFFICIENT_CASH: [422, 'Insufficient cash for this order.'],
   INSUFFICIENT_HOLDINGS: [422, 'Insufficient holdings for this order.'],
   OVERFLOW: [422, 'This order exceeds the supported size.'],
+  POSITION_BASIS_CHANGED: [409, 'The share basis for this position cannot be verified.'],
+  STALE_EXECUTION_QUOTE: [409, 'A more recent execution quote has already been used.'],
   ORDER_ID_CONFLICT: [409, 'This order ID is already associated with a different order.'],
   UNSUPPORTED_SYMBOL: [422, 'This symbol is not supported for paper trading.'],
   QUOTE_UNAVAILABLE: [503, 'The latest completed session close is unavailable. Try again.'],
@@ -101,7 +103,6 @@ export function createPaperTradingRouter({
               orderId: key,
               intent,
               quote: quote.quote,
-              executedAtMs: time,
             });
           }
         }

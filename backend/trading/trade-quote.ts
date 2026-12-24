@@ -3,6 +3,8 @@ export interface TradeQuote {
   priceCents: number;
   sessionDate: string;
   closedAt: string;
+  splitEpoch: string;
+  asOfMs: number;
 }
 
 export type TradeQuoteResult =
@@ -12,13 +14,41 @@ export type TradeQuoteResult =
 // eslint-disable-next-line no-unused-vars -- These are type-only parameter names.
 export type TradeQuoteProvider = (symbol: string, asOf: string) => Promise<TradeQuoteResult>;
 
-const utcTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/;
+const utcTimestamp = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,6}))?(?:Z|\+00:00)$/;
+const maxCutoffSkewMs = 2000;
+const splitEpochSyntax = /^[A-Za-z0-9._:-]{1,128}$/;
 const easternDate = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/New_York',
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
 });
+
+function parseUtc(value: unknown) {
+  if (typeof value !== 'string') return;
+  const match = utcTimestamp.exec(value);
+  if (!match) return;
+  const [, second, fraction = ''] = match;
+  const digits = fraction.padEnd(6, '0');
+  const ms = Date.parse(`${second}.${digits.slice(0, 3)}Z`);
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().slice(0, 19) !== second) return;
+  return { ms, subMs: Number(digits.slice(3)) };
+}
+
+function isSplitEpoch(value: unknown): value is string {
+  return typeof value === 'string' && splitEpochSyntax.test(value);
+}
+
+export function isValidTradeQuoteBasis(quote: TradeQuote): boolean {
+  const close = parseUtc(quote.closedAt);
+  return (
+    isSplitEpoch(quote.splitEpoch) &&
+    Number.isSafeInteger(quote.asOfMs) &&
+    Number.isFinite(new Date(quote.asOfMs).getTime()) &&
+    close !== undefined &&
+    close.ms <= quote.asOfMs
+  );
+}
 
 function decimalCents(value: unknown): number | undefined {
   if (typeof value !== 'string' || value.length > 40 || !/^\d+(?:\.\d+)?$/.test(value)) return;
@@ -28,7 +58,7 @@ function decimalCents(value: unknown): number | undefined {
   if (rounded > 0n && rounded <= BigInt(Number.MAX_SAFE_INTEGER)) return Number(rounded);
 }
 
-// The market-data service verifies the exchange calendar and exact expected session.
+// The market-data service verifies the expected session and that its close uses the current share basis.
 // This boundary rejects malformed data or a close after the order's as-of time.
 export function createTradeQuoteProvider(
   baseUrl: string,
@@ -52,22 +82,37 @@ export function createTradeQuoteProvider(
       if (!response.ok) return unavailable;
       const result = (await response.json()) as Record<string, unknown> | null;
       if (!result || result.symbol !== symbol) return unavailable;
-      const { sessionDate, closedAt } = result;
+      const { sessionDate, closedAt, splitEpoch, asOf: effectiveAsOf } = result;
       const priceCents = decimalCents(result.price);
       if (
         priceCents === undefined ||
         typeof closedAt !== 'string' ||
-        !utcTimestamp.test(closedAt)
+        !isSplitEpoch(splitEpoch) ||
+        typeof effectiveAsOf !== 'string' ||
+        !effectiveAsOf.endsWith('Z')
       ) {
         return unavailable;
       }
-      const closeTime = Date.parse(closedAt);
-      const orderTime = Date.parse(asOf);
-      if (!Number.isFinite(closeTime) || !Number.isFinite(orderTime) || closeTime > orderTime) {
+      const close = parseUtc(closedAt);
+      const effective = parseUtc(effectiveAsOf);
+      const requestedMs = Date.parse(asOf);
+      if (
+        !close ||
+        !effective ||
+        !Number.isFinite(requestedMs) ||
+        effective.ms < requestedMs - maxCutoffSkewMs ||
+        effective.ms > requestedMs ||
+        (effective.ms === requestedMs && effective.subMs > 0) ||
+        close.ms > effective.ms ||
+        (close.ms === effective.ms && close.subMs > effective.subMs) ||
+        sessionDate !== easternDate.format(close.ms)
+      ) {
         return unavailable;
       }
-      if (sessionDate !== easternDate.format(closeTime)) return unavailable;
-      return { ok: true, quote: { symbol, priceCents, sessionDate, closedAt } };
+      return {
+        ok: true,
+        quote: { symbol, priceCents, sessionDate, closedAt, splitEpoch, asOfMs: effective.ms },
+      };
     } catch {
       return unavailable;
     }
