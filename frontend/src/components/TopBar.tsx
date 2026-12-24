@@ -1,6 +1,6 @@
 import React from 'react';
 import { AppBar, Toolbar, Button, Typography } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 
 interface TopBarProps {
   onLogout: () => void;
@@ -17,6 +17,9 @@ const TopBar: React.FC<TopBarProps> = ({ onLogout }) => (
       </Button>
       <Button component={Link} to="/dashboard" color="primary" sx={{ mr: 2 }}>
         Dashboard
+      </Button>
+      <Button component={NavLink} to="/replay" color="primary" sx={{ mr: 2 }}>
+        Replay
       </Button>
       <Button onClick={onLogout} color="secondary" variant="outlined">
         Logout

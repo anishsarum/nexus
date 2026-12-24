@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { URL } from 'node:url';
 
-const fixtureUrl = new URL('./fixtures/replay-macd-sentiment.json', import.meta.url);
+const fixtureUrl = new URL('../trading/replay/fixtures/replay-macd-sentiment.json', import.meta.url);
 
 function readFixture() {
   return JSON.parse(readFileSync(fixtureUrl, 'utf8'));

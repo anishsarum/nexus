@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import cors from 'cors';
 import authRoutes from './routes/auth';
 import watchlistRoutes from './routes/watchlist';
+import replayRoutes from './routes/replay';
 import { createPaperTradingRouter } from './routes/paper-trading';
 import { createMongoOrderRepository } from './trading/mongo-order-repository';
 import { createTradeQuoteProvider } from './trading/trade-quote';
@@ -20,6 +21,7 @@ app.use(express.json());
 
 app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/watchlist', watchlistRoutes);
+app.use('/api/v1/replay', replayRoutes);
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });

@@ -135,7 +135,10 @@ with the published loopback port; `mongo` is resolvable inside Compose only.
 
 ### Deterministic replay demo
 
-From the repository root, with Node.js 22 and backend dependencies installed:
+In the signed-in app, open **Replay** and select **Run demo** to see the decision
+reasons, next-session fill, and final sandbox portfolio. The UI and CLI use the
+same synthetic scenario. To run the CLI from the repository root with Node.js 22
+and backend dependencies installed:
 
 ```sh
 npm --prefix backend run replay:demo

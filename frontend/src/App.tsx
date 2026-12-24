@@ -6,6 +6,7 @@ import SignIn from './pages/sign-in/SignIn';
 import SignUp from './pages/sign-up/SignUp';
 import Dashboard from './pages/dashboard/Dashboard';
 import Portfolio from './pages/portfolio/Portfolio';
+import ReplayDemo from './pages/replay/ReplayDemo';
 import SidebarLayout from './components/SidebarLayout';
 import MarketingPage from './pages/marketing-page/MarketingPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -52,6 +53,7 @@ const AppContent: React.FC = () => {
             >
               <Routes>
                 <Route path="/portfolio" element={<Portfolio />} />
+                <Route path="/replay" element={<ReplayDemo />} />
                 <Route
                   path="/dashboard"
                   element={
