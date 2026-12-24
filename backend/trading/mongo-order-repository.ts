@@ -6,7 +6,7 @@ import {
   type OrderIntent,
   type PortfolioSnapshot,
 } from './order.js';
-import type { TradeQuote } from './trade-quote.js';
+import { isValidTradeQuoteBasis, type TradeQuote } from './trade-quote.js';
 
 type StoredOutcome =
   | {
@@ -14,7 +14,7 @@ type StoredOutcome =
       fill: OrderFill & { sessionDate: string; closedAt: string };
       portfolio: PortfolioSnapshot;
     }
-  | { ok: false; error: OrderError };
+  | { ok: false; error: OrderError | 'POSITION_BASIS_CHANGED' | 'STALE_EXECUTION_QUOTE' };
 
 export type CommittedOutcome = StoredOutcome | { ok: false; error: 'ORDER_ID_CONFLICT' };
 
@@ -23,10 +23,13 @@ interface CommitCommand {
   orderId: string;
   intent: OrderIntent;
   quote: TradeQuote;
-  executedAtMs: number;
 }
 
-type PortfolioDocument = PortfolioSnapshot & { _id: string };
+type PortfolioDocument = PortfolioSnapshot & {
+  _id: string;
+  splitEpochs?: Record<string, string>;
+  executionWatermarks?: Record<string, { asOfMs: number; splitEpoch: string }>;
+};
 interface OutcomeDocument {
   portfolioId: string;
   orderId: string;
@@ -101,8 +104,8 @@ export function createMongoOrderRepository(connection: Connection) {
     },
 
     async commit(command: CommitCommand): Promise<CommittedOutcome> {
-      const { portfolioId, orderId, quote, executedAtMs } = command;
-      const { symbol: quoteSymbol, priceCents, sessionDate, closedAt } = quote;
+      const { portfolioId, orderId, quote } = command;
+      const { symbol: quoteSymbol, priceCents, sessionDate, closedAt, splitEpoch, asOfMs } = quote;
       const { side, symbol, quantity } = command.intent;
       const intent = { side, symbol, quantity };
       const key = { portfolioId, orderId };
@@ -116,21 +119,50 @@ export function createMongoOrderRepository(connection: Connection) {
                 const prior = await outcomes.findOne(key, { session });
                 if (prior) return replay(prior, intent);
 
-                const portfolio = snapshot(
-                  await portfolios.findOne({ _id: portfolioId }, { session })
-                );
-                const result =
-                  quoteSymbol === symbol
-                    ? executeOrder(portfolio, intent, { priceCents }, executedAtMs)
-                    : ({ ok: false, error: 'INVALID_INPUT' } as const);
-                const outcome: StoredOutcome = result.ok
-                  ? { ...result, fill: { ...result.fill, sessionDate, closedAt } }
-                  : result;
+                const document = await portfolios.findOne({ _id: portfolioId }, { session });
+                const portfolio = snapshot(document);
+                const existing = portfolio.holdings.some((holding) => holding.symbol === symbol);
+                // An existing position without a recorded basis cannot be adopted safely.
+                const storedEpoch = document?.splitEpochs?.[symbol];
+                const watermark = document?.executionWatermarks?.[symbol];
+                let outcome: StoredOutcome;
+                if (quoteSymbol !== symbol || !isValidTradeQuoteBasis(quote)) {
+                  outcome = { ok: false, error: 'INVALID_INPUT' };
+                } else if (
+                  watermark &&
+                  (asOfMs < watermark.asOfMs ||
+                    (asOfMs === watermark.asOfMs && splitEpoch !== watermark.splitEpoch))
+                ) {
+                  outcome = { ok: false, error: 'STALE_EXECUTION_QUOTE' };
+                } else if (
+                  existing &&
+                  (typeof storedEpoch !== 'string' || storedEpoch !== splitEpoch)
+                ) {
+                  outcome = { ok: false, error: 'POSITION_BASIS_CHANGED' };
+                } else {
+                  const result = executeOrder(portfolio, intent, { priceCents }, asOfMs);
+                  outcome = result.ok
+                    ? { ...result, fill: { ...result.fill, sessionDate, closedAt } }
+                    : result;
+                }
                 if (outcome.ok) {
-                  await portfolios.replaceOne({ _id: portfolioId }, outcome.portfolio, {
-                    upsert: true,
-                    session,
-                  });
+                  const splitEpochs = { ...document?.splitEpochs };
+                  if (!existing) splitEpochs[symbol] = splitEpoch;
+                  else if (
+                    !outcome.portfolio.holdings.some((holding) => holding.symbol === symbol)
+                  ) {
+                    delete splitEpochs[symbol];
+                  }
+                  // Keep the last successful cutoff even after the position is liquidated.
+                  const executionWatermarks = {
+                    ...document?.executionWatermarks,
+                    [symbol]: { asOfMs, splitEpoch },
+                  };
+                  await portfolios.replaceOne(
+                    { _id: portfolioId },
+                    { ...outcome.portfolio, splitEpochs, executionWatermarks },
+                    { upsert: true, session }
+                  );
                 }
                 await outcomes.insertOne({ ...key, intent, outcome }, { session });
                 return outcome;

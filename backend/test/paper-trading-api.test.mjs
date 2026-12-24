@@ -13,6 +13,8 @@ const quote = {
   priceCents: 2500,
   sessionDate: '2025-11-28',
   closedAt: '2025-11-28T18:00:00Z',
+  splitEpoch: 'AAPL:initial',
+  asOfMs: Date.parse('2025-11-29T15:59:59.500Z'),
 };
 process.env.JWT_SECRET = 'paper-trading-api-test-only';
 const { default: api } = await import('../dist/routes/paper-trading.js');
@@ -37,7 +39,7 @@ async function start(t, quoteResult) {
     },
     async commit(input) {
       calls.push(input);
-      const result = rules.executeOrder(snapshot, input.intent, input.quote, input.executedAtMs);
+      const result = rules.executeOrder(snapshot, input.intent, input.quote, input.quote.asOfMs);
       assert.ok(result.ok);
       snapshot = result.portfolio;
       outcome = {
@@ -87,6 +89,7 @@ test('authenticated buy uses only the server quote, is readable, and retries wit
   assert.equal(buy.status, 200);
   const result = await buy.json();
   assert.equal(result.fill.priceCents, 2500);
+  assert.equal(result.fill.executedAtMs, quote.asOfMs);
   assert.equal(result.fill.sessionDate, quote.sessionDate);
   assert.equal(result.portfolio.cash, 950);
   const read = await request('');

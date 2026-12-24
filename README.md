@@ -109,9 +109,9 @@ python -m pytest -q tests/test_trading_quote.py
 
 ### Paper trading cutover
 
-**Not ready to deploy:** NEXUS-18 tracks verifying that the provider's daily
-candle is final. NEXUS-19 tracks protecting open positions across stock splits.
-Use fixture-driven verification until both are addressed.
+**Do not cut over a running deployment yet.** The code fails closed without an
+operator-provisioned, verified [execution feed](docs/execution-feed.md). No live
+feed is included. Fixture-driven tests don't establish live feed availability.
 
 Paper trading starts with **$100,000 per account** in `paper_portfolios_v1`; it
 writes fills and rejected order outcomes to `paper_order_outcomes_v1`. Existing
@@ -120,8 +120,9 @@ using their existing collections. Do not remove the Mongo volume when upgrading.
 
 The buy/sell endpoints accept `{orderId, symbol, quantity}` and select the daily
 close of the latest completed regular session for supported NYSE/Nasdaq USD
-equities. The browser price is not used. No trade is made when the provider
-cannot supply a usable row for that session.
+equities only if the trusted feed identifies it as final and the share basis
+matches. The browser price is not used. An open position whose share basis has
+changed (or is unknown) is blocked, not silently adjusted.
 Retry an unconfirmed request with the same order ID and intent; after a terminal
 outcome, a new attempt needs a new ID.
 
