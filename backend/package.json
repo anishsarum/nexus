@@ -5,8 +5,9 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "npm run build && node --test test/api.test.mjs test/mongo.test.mjs",
-    "test:api": "npm run build && node --test test/api.test.mjs",
+    "test": "npm run build && node --test",
+    "test:unit": "npm run build && node --test test/order.test.mjs test/trade-quote.test.mjs",
+    "test:api": "npm run build && node --test test/api.test.mjs test/paper-trading-api.test.mjs",
     "test:mongo": "npm run build && node --test test/mongo.test.mjs",
     "format": "prettier --write .",
     "lint": "eslint . --fix"

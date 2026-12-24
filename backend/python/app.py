@@ -4,6 +4,7 @@ import os
 
 from routes.tickers import router as tickers_router
 from routes.stock import router as stock_router
+from routes.trading import router as trading_router
 from routes.strategy import router as strategy_router
 from routes.portfolio import router as portfolio_router
 from routes.semantic_analysis import router as semantic_analysis_router
@@ -25,6 +26,7 @@ app.add_middleware(
 
 app.include_router(tickers_router)
 app.include_router(stock_router)
+app.include_router(trading_router)
 app.include_router(strategy_router)
 app.include_router(portfolio_router)
 app.include_router(semantic_analysis_router)

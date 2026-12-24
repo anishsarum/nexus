@@ -69,7 +69,7 @@ For the Python backend, add your Finnhub API key to `backend/python/.env` (which
 FINNHUB_API_KEY=your_finnhub_api_key_here
 ```
 
-### Backend smoke tests
+### Backend tests
 
 Use Node.js 22 (with npm) and a running local Docker Engine or Docker Desktop with
 Docker Compose v2.20 or newer. From the repository root, run the same commands as CI:
@@ -80,13 +80,13 @@ npm ci
 npm test
 ```
 
-- `npm run test:api` compiles the TypeScript and mounts the real watchlist router
-  on an ephemeral loopback HTTP server. It checks that a request without
-  credentials returns HTTP 401. This test does not require Docker.
-- `npm run test:mongo` starts MongoDB 8.0 via `backend/test/compose.mongo.yml`,
-  waits for it to be healthy, and checks a Mongoose write/read roundtrip. Each
-  run gets its own Compose project and an automatically assigned loopback port.
-  Docker may need to pull the image on the first run.
+- `npm run test:unit` checks trade arithmetic and quote parsing with fixed inputs.
+- `npm run test:api` exercises watchlist authentication and paper-trade endpoints
+  with fake dependencies. These two suites do not require Docker.
+- `npm run test:mongo` starts a disposable MongoDB 8.0 replica set and checks
+  persistence, rollback, idempotency, concurrent orders, and the authenticated
+  buy/sell flow with a fake market-data response. Each run gets its own Compose
+  project and an automatically assigned loopback port.
 
 No application stack, market provider, secrets, or production MongoDB URI is
 needed. The tests close their server and database connections and remove the
@@ -97,6 +97,40 @@ reported by the Mongo test to clean up from `backend/`:
 ```sh
 docker compose -f test/compose.mongo.yml -p "<reported-project-name>" down --volumes
 ```
+
+The quote endpoint has a separate fixture suite (Python 3.10, no Yahoo calls or
+model downloads). Run it in a Python virtual environment:
+
+```sh
+cd backend/python
+python -m pip install -r requirements-market-data.txt pytest==8.4.2
+python -m pytest -q tests/test_trading_quote.py
+```
+
+### Paper trading cutover
+
+**Not ready to deploy:** NEXUS-18 tracks verifying that the provider's daily
+candle is final. NEXUS-19 tracks protecting open positions across stock splits.
+Use fixture-driven verification until both are addressed.
+
+Paper trading starts with **$100,000 per account** in `paper_portfolios_v1`; it
+writes fills and rejected order outcomes to `paper_order_outcomes_v1`. Existing
+paper portfolios are neither migrated nor deleted. Users and watchlists keep
+using their existing collections. Do not remove the Mongo volume when upgrading.
+
+The buy/sell endpoints accept `{orderId, symbol, quantity}` and select the daily
+close of the latest completed regular session for supported NYSE/Nasdaq USD
+equities. The browser price is not used. No trade is made when the provider
+cannot supply a usable row for that session.
+Retry an unconfirmed request with the same order ID and intent; after a terminal
+outcome, a new attempt needs a new ID.
+
+Deploy the frontend and both APIs together. The Node backend requires a MongoDB
+replica set (or mongos) and `MARKET_DATA_URL` pointing to FastAPI. Compose
+initializes a single-node replica set and keeps the existing `mongo-data`
+volume. Back up existing data and verify the Mongo server version before changing
+an existing deployment. If connecting from the host, use `directConnection=true`
+with the published loopback port; `mongo` is resolvable inside Compose only.
 
 ### Production
 Run with production settings only:

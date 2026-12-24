@@ -9,6 +9,12 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["index.ts", "routes/**/*.ts", "models/**/*.ts", "middleware/**/*.ts"],
+  "include": [
+    "index.ts",
+    "routes/**/*.ts",
+    "models/**/*.ts",
+    "middleware/**/*.ts",
+    "trading/**/*.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

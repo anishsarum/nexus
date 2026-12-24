@@ -1,0 +1,6 @@
+# Runtime dependencies shared by the FastAPI market data routes and quote tests.
+yfinance==0.2.65
+pandas
+pandas-market-calendars==5.4.0
+fastapi>=0.116.1,<0.117
+httpx>=0.28.1,<0.29
