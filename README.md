@@ -80,7 +80,7 @@ npm ci
 npm test
 ```
 
-- `npm run test:unit` checks trade arithmetic and quote parsing with fixed inputs.
+- `npm run test:unit` checks trade arithmetic, quote parsing, and replay with fixed inputs.
 - `npm run test:api` exercises watchlist authentication and paper-trade endpoints
   with fake dependencies. These two suites do not require Docker.
 - `npm run test:mongo` starts a disposable MongoDB 8.0 replica set and checks
@@ -131,6 +131,22 @@ initializes a single-node replica set and keeps the existing `mongo-data`
 volume. Back up existing data and verify the Mongo server version before changing
 an existing deployment. If connecting from the host, use `directConnection=true`
 with the published loopback port; `mongo` is resolvable inside Compose only.
+
+### Deterministic replay demo
+
+From the repository root, with Node.js 22 and backend dependencies installed:
+
+```sh
+npm --prefix backend run replay:demo
+```
+
+The command prints the strategy version and config, each decision with its
+reason and evidence, any fill or non-fill, and the final sandbox portfolio.
+The synthetic `NXS` fixture demonstrates a February 6 close-based buy decision:
+news that arrived after the close is excluded, and the order fills the next
+session at the $104.50 open, not the $103 decision close. Running the same
+fixture twice yields identical output. The demo needs no database, live data,
+model downloads, or scheduler and cannot modify a manual paper portfolio.
 
 ### Production
 Run with production settings only:

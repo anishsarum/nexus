@@ -1,0 +1,68 @@
+{
+  "symbol": "NXS",
+  "strategyConfig": { "fast": 2, "slow": 3, "signal": 2 },
+  "sessions": [
+    {
+      "date": "2025-02-03",
+      "openAtMs": 1738593000000,
+      "closeAtMs": 1738616400000,
+      "open": { "priceCents": 10100, "availableAtMs": 1738593000000 },
+      "close": { "priceCents": 10000, "availableAtMs": 1738616400000 }
+    },
+    {
+      "date": "2025-02-04",
+      "openAtMs": 1738679400000,
+      "closeAtMs": 1738702800000,
+      "open": { "priceCents": 10000, "availableAtMs": 1738679400000 },
+      "close": { "priceCents": 9900, "availableAtMs": 1738702800000 }
+    },
+    {
+      "date": "2025-02-05",
+      "openAtMs": 1738765800000,
+      "closeAtMs": 1738789200000,
+      "open": { "priceCents": 9900, "availableAtMs": 1738765800000 },
+      "close": { "priceCents": 9800, "availableAtMs": 1738789200000 }
+    },
+    {
+      "date": "2025-02-06",
+      "openAtMs": 1738852200000,
+      "closeAtMs": 1738875600000,
+      "open": { "priceCents": 9850, "availableAtMs": 1738852200000 },
+      "close": { "priceCents": 10300, "availableAtMs": 1738875600000 }
+    },
+    {
+      "date": "2025-02-07",
+      "openAtMs": 1738938600000,
+      "closeAtMs": 1738962000000,
+      "open": { "priceCents": 10450, "availableAtMs": 1738938600000 },
+      "close": { "priceCents": 10200, "availableAtMs": 1738962000000 }
+    }
+  ],
+  "news": [
+    {
+      "id": "early-positive",
+      "publishedAtMs": 1738854000000,
+      "availableAtMs": 1738854060000,
+      "score": 0.6
+    },
+    {
+      "id": "late-positive",
+      "publishedAtMs": 1738875300000,
+      "availableAtMs": 1738875900000,
+      "score": 0.9
+    }
+  ],
+  "expected": {
+    "decision": {
+      "side": "buy",
+      "sessionDate": "2025-02-06",
+      "atMs": 1738875600000,
+      "newsIds": ["early-positive"]
+    },
+    "fill": {
+      "sessionDate": "2025-02-07",
+      "atMs": 1738938600000,
+      "priceCents": 10450
+    }
+  }
+}
