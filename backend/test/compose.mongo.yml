@@ -1,15 +1,24 @@
 services:
   mongo:
     image: mongo:8.0
+    command: [mongod, --replSet, nexus-test, --bind_ip_all]
     ports:
       - '127.0.0.1::27017'
     healthcheck:
       test:
         - CMD
         - mongosh
+        - --host
+        - 127.0.0.1
         - --quiet
         - --eval
-        - 'quit(db.adminCommand({ ping: 1 }).ok === 1 ? 0 : 1)'
+        # The member address is container-local; host clients use the published port directly.
+        - >-
+          const hello = db.hello();
+          if (hello.isreplicaset && !hello.setName) {
+            rs.initiate({ _id: 'nexus-test', members: [{ _id: 0, host: 'localhost:27017' }] });
+          }
+          quit(hello.setName === 'nexus-test' && hello.isWritablePrimary === true ? 0 : 1);
       interval: 2s
       timeout: 5s
       retries: 20

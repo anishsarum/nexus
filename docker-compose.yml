@@ -4,10 +4,12 @@ services:
     ports:
       - "5001:5001"
     environment:
-      - MONGO_URL=mongodb://mongo:27017/trading
+      - MONGO_URL=mongodb://mongo:27017/trading?replicaSet=nexus
+      - MARKET_DATA_URL=http://python-backend:8000
       - PORT=5001
     depends_on:
-      - mongo
+      mongo:
+        condition: service_healthy
   python-backend:
     build: ./backend/python
     ports:
@@ -25,10 +27,28 @@ services:
       - backend
   mongo:
     image: mongo:latest
+    command: [mongod, --replSet, nexus, --bind_ip_all]
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - mongo-data:/data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --host
+        - 127.0.0.1
+        - --quiet
+        - --eval
+        - >-
+          const hello = db.hello();
+          if (hello.isreplicaset && !hello.setName) {
+            rs.initiate({ _id: 'nexus', members: [{ _id: 0, host: 'mongo:27017' }] });
+          }
+          quit(hello.setName === 'nexus' && hello.isWritablePrimary === true ? 0 : 1);
+      interval: 2s
+      timeout: 5s
+      retries: 30
   redis:
     image: redis:latest
     ports:
