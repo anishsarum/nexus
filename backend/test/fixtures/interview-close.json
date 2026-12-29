@@ -1,0 +1,13 @@
+{
+  "symbol": "NXS",
+  "instrument": "EQUITY",
+  "currency": "USD",
+  "exchange": "NYSE",
+  "status": "final",
+  "sessionDate": "2025-11-28",
+  "closedAt": "2025-11-28T18:00:00Z",
+  "publishedAt": "2025-11-28T18:05:00Z",
+  "price": "25.00",
+  "splitEpoch": "NXS:synthetic-v1",
+  "currentSplitEpoch": "NXS:synthetic-v1"
+}

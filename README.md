@@ -46,7 +46,10 @@ A full-stack trading platform for virtual stock trading, analytics, and financia
 ## Setup & Usage
 
 ### Development
-Run with hot-reloading, local code volumes, and dev environment variables:
+Set `JWT_SECRET` to a new random value in your shell for the regular app.
+For example, generate one locally with
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+The backend refuses to start without it. Then run with hot reload:
 
 ```sh
 docker compose up --build
@@ -68,6 +71,12 @@ For the Python backend, add your Finnhub API key to `backend/python/.env` (which
 ```sh
 FINNHUB_API_KEY=your_finnhub_api_key_here
 ```
+
+### Keyless interview demo
+
+Run the [interview demo](docs/interview-demo.md) from a clean checkout to see
+fixture-backed manual trades and a deterministic strategy replay. No provider
+credentials, application deployment, or browser are needed.
 
 ### Backend tests
 
