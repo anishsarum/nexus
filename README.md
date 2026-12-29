@@ -53,6 +53,9 @@ docker compose up --build
 ```
 
 This uses both `docker-compose.yml` and `docker-compose.override.yml` for development settings.
+The Node backend runs from its built image so a clean checkout does not need a
+host `backend/dist`. Rebuild the backend with `docker compose up --build backend`
+after Node source changes.
 
 #### Local Build Script (for non-override Docker Compose)
 If you are running Docker Compose without the override file, you should build the frontend and backend locally first:
@@ -153,6 +156,10 @@ fixture twice yields identical output. The demo needs no database, live data,
 model downloads, or scheduler and cannot modify a manual paper portfolio.
 
 ### Production
+Serve the frontend and APIs behind one origin. The static frontend container
+does not proxy API requests: configure the reverse proxy to forward `/api` to
+Node and `/pyapi` to FastAPI with the `/pyapi` prefix removed.
+
 Run with production settings only:
 
 ```sh

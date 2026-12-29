@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { execPath, env } from 'node:process';
 import { test } from 'node:test';
 import { fileURLToPath, URL } from 'node:url';
 import express from 'express';
 import jwt from 'jsonwebtoken';
-import replay from '../dist/routes/replay.js';
+
+// Use an isolated secret whether or not the startup check is present.
+const jwtSecret = randomUUID();
+env.JWT_SECRET = jwtSecret;
+const { default: replay } = await import('../dist/routes/replay.js');
 
 const demo = fileURLToPath(new URL('../scripts/replay-demo.mjs', import.meta.url));
 
@@ -22,7 +27,7 @@ test('authenticated demo API returns the CLI report without reading a manual acc
 
   const expected = JSON.parse(execFileSync(execPath, [demo], { encoding: 'utf8', timeout: 5_000 }));
   for (const userId of ['fixture-account-a', 'fixture-account-b']) {
-    const token = jwt.sign({ userId }, env.JWT_SECRET || 'your_jwt_secret');
+    const token = jwt.sign({ userId }, jwtSecret);
     const response = await globalThis.fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
       signal,
