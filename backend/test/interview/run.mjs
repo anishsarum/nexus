@@ -12,7 +12,7 @@ import mongoose from 'mongoose';
 
 const exec = promisify(execFile);
 const fixture = JSON.parse(
-  readFileSync(new globalThis.URL('../fixtures/interview-close.json', import.meta.url), 'utf8')
+  readFileSync(new globalThis.URL('./interview-close.json', import.meta.url), 'utf8')
 );
 const { symbol, sessionDate, closedAt, splitEpoch } = fixture;
 const asOfMs = Date.parse('2025-11-29T16:00:00Z');

@@ -12,7 +12,7 @@ services:
       - '127.0.0.1::8000'
     volumes:
       - ../python/routes:/app/routes:ro
-      - ./fixtures/interview-close.json:/app/close.json:ro
+      - ./interview/interview-close.json:/app/close.json:ro
     depends_on:
       mongo:
         condition: service_healthy
