@@ -2,6 +2,7 @@ import express from 'express';
 import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import cors from 'cors';
+import { requireJwtSecret } from './middleware/jwt-secret';
 import authRoutes from './routes/auth';
 import watchlistRoutes from './routes/watchlist';
 import { createPaperTradingRouter } from './routes/paper-trading';
@@ -30,6 +31,7 @@ app.get('/', (_req, res) => {
 });
 
 async function start() {
+  requireJwtSecret();
   await mongoose.connect(MONGO_URL);
   const topology = await mongoose.connection.db?.admin().command({ hello: 1 });
   if (!topology?.setName && topology?.msg !== 'isdbgrid') {

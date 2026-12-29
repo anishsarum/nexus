@@ -6,6 +6,7 @@ services:
     environment:
       - MONGO_URL=mongodb://mongo:27017/trading?replicaSet=nexus
       - MARKET_DATA_URL=http://python-backend:8000
+      - JWT_SECRET=${JWT_SECRET:-}
       - PORT=5001
     depends_on:
       mongo:
