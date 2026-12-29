@@ -7,9 +7,7 @@ services:
       - ./frontend:/app
       - /app/node_modules
     command: npm run dev
-  backend:
-    volumes:
-      - ./backend:/app
+  # Use the built Node image; mounting ./backend would hide /app/dist.
   python-backend:
     volumes:
       - ./backend/python:/app

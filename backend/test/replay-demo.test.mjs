@@ -7,7 +7,7 @@ import { fileURLToPath, URL } from 'node:url';
 
 const demo = fileURLToPath(new URL('../scripts/replay-demo.mjs', import.meta.url));
 const { expected, symbol } = JSON.parse(
-  readFileSync(new URL('./fixtures/replay-macd-sentiment.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../trading/replay/fixtures/replay-macd-sentiment.json', import.meta.url), 'utf8')
 );
 
 test('demo replay repeats exactly and fills the fixture buy at the next session open', () => {
@@ -23,7 +23,10 @@ test('demo replay repeats exactly and fills the fixture buy at the next session 
   assert.equal(entry.decisionAtMs, expected.decision.atMs);
   assert.equal(entry.decision.intent.side, expected.decision.side);
   assert.deepEqual(entry.decision.evidence.newsIds, expected.decision.newsIds);
-  assert.deepEqual(entry.targetOpen, { sessionDate: expected.fill.sessionDate, atMs: expected.fill.atMs });
+  assert.deepEqual(entry.targetOpen, {
+    sessionDate: expected.fill.sessionDate,
+    atMs: expected.fill.atMs,
+  });
   assert.equal(entry.outcome.kind, 'filled');
   assert.equal(entry.outcome.atMs, expected.fill.atMs);
   assert.equal(entry.outcome.fill.priceCents, expected.fill.priceCents);
