@@ -28,6 +28,8 @@ export interface NextOpenJobDelivery {
 
 export class InvalidNextOpenJob extends Error {}
 
+export const nextOpenMinimumLeadMs = 60_000;
+
 const observationId = (symbol: string, date: string) => `${symbol}:${date}`;
 
 export function createNextOpenObservationStore(connection: Connection) {
@@ -80,7 +82,6 @@ export function createNextOpenRunner({
 }) {
   let nextTarget: NextOpenTarget | undefined;
   let running = false;
-  const minimumLeadMs = 60_000;
   const reportFailure = () => console.error('Next-open poll failed; pending jobs will be retried.');
 
   async function handle(job: NextOpenJob): Promise<void> {
@@ -166,7 +167,7 @@ export function createNextOpenRunner({
   return {
     // Only the background poller talks to Alpaca. HTTP submissions read this schedule snapshot.
     targetFor(acceptedAtMs: number): NextOpenTarget | undefined {
-      return nextTarget && acceptedAtMs + minimumLeadMs < nextTarget.scheduledOpenAtMs
+      return nextTarget && acceptedAtMs + nextOpenMinimumLeadMs < nextTarget.scheduledOpenAtMs
         ? nextTarget
         : undefined;
     },
@@ -176,9 +177,9 @@ export function createNextOpenRunner({
       running = true;
       try {
         const now = nowMs();
-        if (!nextTarget || now + minimumLeadMs >= nextTarget.scheduledOpenAtMs) {
+        if (!nextTarget || now + nextOpenMinimumLeadMs >= nextTarget.scheduledOpenAtMs) {
           try {
-            nextTarget = await source.targetAfter(now + minimumLeadMs);
+            nextTarget = await source.targetAfter(now + nextOpenMinimumLeadMs);
           } catch {
             reportFailure();
           }
