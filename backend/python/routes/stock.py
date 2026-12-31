@@ -2,9 +2,9 @@ import asyncio
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore
-from typing import Optional
 
 from fastapi import APIRouter
+
 from utils import display_stock
 from utils.cache import get_display_cache, get_or_set_cache, set_display_cache
 
@@ -136,8 +136,8 @@ async def get_stock_price(symbol: str):
 @router.get("/api/v1/stock/{symbol}/history")
 async def get_stock_history(
     symbol: str,
-    start: Optional[str] = None,
-    end: Optional[str] = None,
+    start: str | None = None,
+    end: str | None = None,
     interval: str = "1d",
 ):
     return await _display(

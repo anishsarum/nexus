@@ -1,4 +1,6 @@
-# Display price and history reliability
+# Display data reliability
+
+## Price and history
 
 `GET /api/v1/stock/{symbol}/price` and `/history` still return the dashboard's `symbol`, numeric `price` and `date`, or `history`, with `error` on failure. History retains Yahoo's stringified tuple keys (e.g. `('Date', '')`, `('Close', 'AAPL')`). Invalid closes are not returned as observations; a missing ancillary OHLCV value is JSON `null`.
 
@@ -10,4 +12,10 @@ Display Redis reads and writes each have a 250 ms budget and fail open. Corrupt 
 
 A process admits at most two display provider jobs. Identical concurrent misses on the same event loop share a load, and new misses fail promptly when both slots are occupied. The provider wait is capped at eight seconds without blocking the async route. A timed-out synchronous call keeps its slot until it exits, and its late result is not cached. These are display-only semantics, not execution prices.
 
-Offline CI suite (from `backend/python`): `python -m pytest -q tests/test_display_stock.py`.
+## News and sentiment
+
+`GET /api/semantic-analysis` reports Finnhub news availability separately from sentiment. It keeps safe provider articles in `raw_news` with their publisher and epoch timestamps. The existing scored lists contain only successfully scored articles. An empty or entirely unscored response has `overall_sentiment: null`; no market session is inferred for an article. A provider failure returns `502` (or `504` on timeout), not an empty success.
+
+Finnhub requests have a five-second deadline and a 4 MiB uncompressed response limit. FinBERT is loaded only on demand. A process admits one scoring job at a time (no queue), considers up to 40 headlines, and waits up to two seconds; raw news survives a busy or unavailable model. A failed initialization is retried no sooner than 30 seconds later. The provider and model are stubbed in the offline tests.
+
+Offline CI suites (from `backend/python`): `python -m pytest -q tests/test_display_stock.py tests/test_semantic_analysis.py`.

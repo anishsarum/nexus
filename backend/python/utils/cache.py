@@ -2,9 +2,9 @@ import asyncio
 import json
 import logging
 
-import redis.asyncio as redis
 import numpy as np
 import pandas as pd
+import redis.asyncio as redis
 
 redis_client = redis.Redis(host="redis", port=6379, db=0)
 DISPLAY_CACHE_TIMEOUT_SECONDS = 0.25

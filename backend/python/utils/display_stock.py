@@ -51,11 +51,14 @@ def fetch(symbol, start, end, interval):
         frame = None
     if frame is None or frame.empty:
         return {"success": False, "error": "No data or rate limited"}
+    index = frame.index
+    if not isinstance(index, pd.DatetimeIndex):
+        return {"success": False, "error": "Unexpected market data index"}
     frame = frame.copy(deep=False)
     if interval.endswith(("m", "h")):
-        frame.index = frame.index.tz_convert("UTC")
+        frame.index = index.tz_convert("UTC")
     else:
-        frame.index = frame.index.tz_localize(None)
+        frame.index = index.tz_localize(None)
     frame.columns = pd.MultiIndex.from_product([frame.columns, [symbol.upper()]])
     return {"success": True, "data": frame}
 
@@ -154,7 +157,7 @@ def normalize(symbol, kind, result):
         closes = data[columns["Close"]].sort_index(ascending=False)
         for stamp, value in closes.items():
             price = number(value)
-            if pd.notna(stamp) and price is not None:
+            if isinstance(stamp, pd.Timestamp) and price is not None:
                 return {"symbol": symbol, "price": price, "date": str(stamp)}
         return failed(symbol, kind, default_error)
 
@@ -220,7 +223,8 @@ def calendar_context(symbol, now, kind, start=None, end=None, interval="1d"):
         opens, closes = sessions["market_open"], sessions["market_close"]
         is_open = ((opens <= now) & (now < closes)).any()
         completed = sessions.index[closes <= now]
-        expected = completed[-1].date().isoformat() if len(completed) else None
+        last = completed[-1] if len(completed) else None
+        expected = last.date().isoformat() if isinstance(last, pd.Timestamp) else None
         return "in_session" if is_open else "out_of_session", expected, False
     except Exception as exc:
         logger.warning("Display calendar unavailable for %s: %s", symbol, exc)

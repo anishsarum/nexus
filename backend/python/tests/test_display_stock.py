@@ -14,7 +14,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-
 PRICE = "/api/v1/stock/AAPL/price"
 HISTORY = "/api/v1/stock/AAPL/history"
 
