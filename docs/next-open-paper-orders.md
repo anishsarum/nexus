@@ -22,8 +22,29 @@ The adapter requires a matching Nasdaq `Q` venue and `Q` official-open condition
 
 A read-only authenticated check confirmed a Nasdaq official-open record for AAPL on 2025-11-26, 2025-11-28 (early close), and 2025-12-01. The calendar skipped Thanksgiving and the weekend. The check confirms these endpoint shapes and account access, not an actual future-open lifecycle or complete corporate-action coverage. No licensed prices are included here.
 
-## RabbitMQ delivery seam (NEXUS-23)
+## RabbitMQ delivery (NEXUS-23)
 
-The inline poller reads durable pending orders in acceptance order within a session, persists the first usable observation, and dispatches versioned `settle-next-open` jobs through `NextOpenJobDelivery`. Jobs carry the order ID, portfolio ID, symbol and target session. The same `handle` function can run in a RabbitMQ consumer; it reads the durable observation and writes any terminal result and portfolio atomically. Reprocessing the same IDs cannot debit the account twice. An absent job or failed publish is recoverable because the pending Mongo order is the dispatch source.
+Pass `-RabbitMQ` to the launcher to use `docker-compose.next-open-rabbitmq.yml`. It starts a **Nexus-owned** broker with a named volume and no published host port. The bundled credentials are for isolated local development only. The backend selects this transport when `NEXT_OPEN_RABBITMQ_URL` is set; otherwise it keeps inline settlement. Run one backend/poller in either mode. A broker outage never switches execution to inline and does not gate HTTP admission. Use the same overlay when operating the Compose project; deleting the volume is not part of a normal restart.
 
-The next step is a small producer/consumer adapter: confirm publication, acknowledge only after the handler succeeds, use bounded retry/backoff and dead-letter routing, and test a broker restart and a lost acknowledgement against the real disposable Mongo ledger. Delivery order matters when orders compete for one balance; use a serial consumer initially or partition and serialize by account. This version uses one poller and inline delivery, not RabbitMQ. Scheduled strategy submission is a separate feature; it should reuse this order boundary rather than bypass it.
+- Mongo remains authoritative. The 30-second poller captures observations for all currently open pending sessions, even behind a parked head. It then dispatches up to 100 eligible account heads as versioned jobs containing references, not prices or instructions to the broker. Broker failure or a missing message leaves Mongo pending for recovery. A timely durable observation can still fill after the market cutoff; a missing one cannot be backfilled after cutoff.
+- `nexus.next-open.settle.v1` is durable, with persistent messages, mandatory routing and publisher confirms. Capacity is capped at 1,000 ready messages and about 4 MB; overflow rejects publications. A five-second confirm timeout is treated as an uncertain publish. Broker setup also has a deadline so stalled channel or consumer registration does not stop reconnects. A short in-memory suppression window reduces duplicate publishes without making RabbitMQ the source of truth.
+- One exclusive consumer uses prefetch 1. A positive ack follows the terminal Mongo result (including an already-terminal duplicate). Mongo checks the active account head inside the settlement transaction; a later order cannot spend the balance first just because its message arrives first. Losing an ack can redeliver a job but cannot apply a second debit. This is at-least-once delivery with an idempotent ledger, not exactly-once messaging or a highly available broker.
+- Handler failures retry in place after 500 ms and 2 s. Invalid envelopes and exhausted failures go to `nexus.next-open.dead.v1` via confirmed publish. An exhausted valid order is parked in Mongo and remains pending without a ledger mutation. A parked head blocks its own portfolio, not other portfolios. If dead-letter publication or Mongo parking fails, the consumer disconnects without acknowledging the input. The retry budget is per delivery: a crash or failed parking can replay attempts and produce more than one diagnostic. The dead-letter queue retains up to 1,000 records and is not the parking authority.
+
+### Diagnose and replay a parked order
+
+Inspect dead-letter diagnostics with an authorized broker client and look for `dispatchParkedAtMs` on the pending document in `paper_next_open_orders_v1`. Fix the underlying problem first. Clear **only** the verified pending order's parking marker with a majority write; the poller will redispatch it from Mongo. Do not copy raw broker messages back into the work queue or edit the order, its timestamp, its observation, or the account balance.
+
+```javascript
+// In mongosh, connected to this Nexus deployment's database:
+db.paper_next_open_orders_v1.updateOne(
+  { portfolioId: '<portfolio ID>', orderId: '<order ID>', status: 'pending',
+    dispatchParkedAtMs: { $exists: true } },
+  { $unset: { dispatchParkedAtMs: '' } },
+  { writeConcern: { w: 'majority' } }
+)
+```
+
+### Verify without Alpaca credentials
+
+From `backend/`, run `npm run build` and `node --test test/next-open-rabbitmq.test.mjs`. The suite creates and removes a disposable Compose project with a RabbitMQ broker and a transaction-capable Mongo ledger. It uses a synthetic clock and opening record, not the pilot account. The full `npm test` also runs this suite.

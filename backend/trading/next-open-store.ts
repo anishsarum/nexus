@@ -35,7 +35,10 @@ interface SettleCommand {
   orderId: string;
   nowMs: number;
   observation?: NextOpenObservation;
+  requireHead?: boolean;
 }
+
+export class NextOpenJobNotHead extends Error {}
 
 export interface NextOpenOrder extends AcceptCommand {
   readonly status: 'pending' | 'filled' | 'rejected' | 'expired';
@@ -53,7 +56,7 @@ const batchSize = 100;
 const maxTransactionAttempts = 4;
 const committedRead = { readPreference: 'primary', readConcern: { level: 'majority' } } as const;
 const majorityWrite = { w: 'majority' } as const;
-const projection = { _id: 0 };
+const projection = { _id: 0, dispatchParkedAtMs: 0 };
 
 function hasMongoCode(error: unknown, code: number): boolean {
   return error instanceof mongo.MongoServerError && error.code === code;
@@ -117,7 +120,9 @@ export function createNextOpenStore(connection: Connection) {
     return {
       db,
       accounts: db.collection<AccountDocument>('paper_next_open_accounts_v1'),
-      orders: db.collection<NextOpenOrder>('paper_next_open_orders_v1'),
+      orders: db.collection<NextOpenOrder & { dispatchParkedAtMs?: number }>(
+        'paper_next_open_orders_v1'
+      ),
     };
   }
 
@@ -133,6 +138,13 @@ export function createNextOpenStore(connection: Connection) {
       }
       await orders.createIndex({ portfolioId: 1, orderId: 1 }, { unique: true });
       await orders.createIndex({ portfolioId: 1, acceptedAtMs: -1, orderId: 1 });
+      await orders.createIndex({
+        portfolioId: 1,
+        status: 1,
+        'target.scheduledOpenAtMs': 1,
+        acceptedAtMs: 1,
+        orderId: 1,
+      });
       await orders.createIndex({
         status: 1,
         'target.scheduledOpenAtMs': 1,
@@ -164,6 +176,28 @@ export function createNextOpenStore(connection: Connection) {
         order.intent.quantity === quantity
         ? { kind: 'order', order }
         : { kind: 'conflict' };
+    },
+
+    async isDispatchParked({
+      portfolioId,
+      orderId,
+    }: Pick<AcceptCommand, 'portfolioId' | 'orderId'>) {
+      const { orders } = await collections();
+      return Boolean(
+        await orders.findOne(
+          { portfolioId, orderId, status: 'pending', dispatchParkedAtMs: { $exists: true } },
+          committedRead
+        )
+      );
+    },
+
+    async parkDispatch({ portfolioId, orderId }: Pick<AcceptCommand, 'portfolioId' | 'orderId'>) {
+      const { orders } = await collections();
+      await orders.updateOne(
+        { portfolioId, orderId, status: 'pending' },
+        { $set: { dispatchParkedAtMs: Date.now() } },
+        { writeConcern: majorityWrite }
+      );
     },
 
     async getPortfolio(portfolioId: string): Promise<PortfolioSnapshot> {
@@ -200,11 +234,61 @@ export function createNextOpenStore(connection: Connection) {
         .toArray();
     },
 
+    async listOpenObservationKeys(nowMs: number) {
+      if (!Number.isSafeInteger(nowMs)) throw new RangeError('Invalid next-open scan time');
+      const { orders } = await collections();
+      return orders
+        .aggregate<{ _id: { symbol: string; target: NextOpenTarget } }>(
+          [
+            {
+              $match: {
+                status: 'pending',
+                'target.scheduledOpenAtMs': { $lte: nowMs },
+                'target.expiresAtMs': { $gt: nowMs },
+              },
+            },
+            { $group: { _id: { symbol: '$intent.symbol', target: '$target' } } },
+          ],
+          committedRead
+        )
+        .map(({ _id }) => _id)
+        .toArray();
+    },
+
+    async listDispatchHeads(nowMs: number): Promise<NextOpenOrder[]> {
+      if (!Number.isSafeInteger(nowMs)) throw new RangeError('Invalid next-open scan time');
+      const { orders } = await collections();
+      const orderBy = {
+        'target.scheduledOpenAtMs': 1,
+        acceptedAtMs: 1,
+        portfolioId: 1,
+        orderId: 1,
+      };
+      // Group before limiting so one account's backlog cannot consume the entire batch.
+      // Filter parked heads after grouping: their successors must remain blocked.
+      return orders
+        .aggregate<NextOpenOrder>(
+          [
+            { $match: { status: 'pending', 'target.scheduledOpenAtMs': { $lte: nowMs } } },
+            { $sort: orderBy },
+            { $group: { _id: '$portfolioId', head: { $first: '$$ROOT' } } },
+            { $replaceWith: '$head' },
+            { $match: { dispatchParkedAtMs: { $exists: false } } },
+            { $sort: orderBy },
+            { $limit: batchSize },
+            { $project: projection },
+          ],
+          committedRead
+        )
+        .toArray();
+    },
+
     async settle({
       portfolioId,
       orderId,
       nowMs,
       observation: suppliedObservation,
+      requireHead = false,
     }: SettleCommand): Promise<NextOpenOrder | undefined> {
       if (!Number.isSafeInteger(nowMs)) throw new RangeError('Invalid next-open settlement time');
       const observation = suppliedObservation && { ...suppliedObservation };
@@ -219,6 +303,19 @@ export function createNextOpenStore(connection: Connection) {
                 const order = await orders.findOne(key, { session, projection });
                 if (!order) return undefined;
                 if (order.status !== 'pending') return order;
+                if (requireHead) {
+                  const head = await orders.findOne(
+                    { portfolioId, status: 'pending', 'target.scheduledOpenAtMs': { $lte: nowMs } },
+                    {
+                      session,
+                      sort: { 'target.scheduledOpenAtMs': 1, acceptedAtMs: 1, orderId: 1 },
+                      projection: { orderId: 1, dispatchParkedAtMs: 1 },
+                    }
+                  );
+                  if (head?.orderId !== orderId || head.dispatchParkedAtMs !== undefined) {
+                    throw new NextOpenJobNotHead();
+                  }
+                }
 
                 let resolved: NextOpenOrder;
                 // A timely observation can still settle a pending order after the deadline.

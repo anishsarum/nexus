@@ -1,0 +1,16 @@
+# Opt-in next-open transport. Local development credentials, no host port.
+services:
+  backend:
+    environment:
+      NEXT_OPEN_RABBITMQ_URL: amqp://nexus-dev:nexus-local-only@rabbitmq:5672
+  rabbitmq:
+    image: rabbitmq:4.2-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: nexus-dev
+      RABBITMQ_DEFAULT_PASS: nexus-local-only
+    restart: unless-stopped
+    volumes:
+      - next-open-rabbitmq-data:/var/lib/rabbitmq
+volumes:
+  next-open-rabbitmq-data:

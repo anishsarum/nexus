@@ -2,7 +2,10 @@
 import type { Connection } from 'mongoose';
 import type { NextOpenObservation, NextOpenTarget, createNextOpenStore } from './next-open-store';
 
-type Store = Pick<ReturnType<typeof createNextOpenStore>, 'listPending' | 'settle'>;
+type Store = Pick<
+  ReturnType<typeof createNextOpenStore>,
+  'listPending' | 'listDispatchHeads' | 'listOpenObservationKeys' | 'getOrder' | 'settle'
+>;
 type Source = {
   targetAfter(acceptedAtMs: number): Promise<NextOpenTarget | undefined>;
   opening(symbol: string, target: NextOpenTarget): Promise<NextOpenObservation | undefined>;
@@ -18,8 +21,12 @@ export type NextOpenJob = {
 };
 
 export interface NextOpenJobDelivery {
+  /** A confirmed publish is not a terminal order result. */
+  readonly asynchronous?: boolean;
   deliver(job: NextOpenJob): Promise<void>;
 }
+
+export class InvalidNextOpenJob extends Error {}
 
 const observationId = (symbol: string, date: string) => `${symbol}:${date}`;
 
@@ -77,20 +84,50 @@ export function createNextOpenRunner({
   const reportFailure = () => console.error('Next-open poll failed; pending jobs will be retried.');
 
   async function handle(job: NextOpenJob): Promise<void> {
-    const observation = await observations.get(job.symbol, job.target.sessionDate);
+    const { portfolioId, orderId, target } = job;
+    const order = await store.getOrder(portfolioId, orderId);
+    if (
+      !order ||
+      order.intent.symbol !== job.symbol ||
+      order.target.sessionDate !== target.sessionDate ||
+      order.target.scheduledOpenAtMs !== target.scheduledOpenAtMs ||
+      order.target.expiresAtMs !== target.expiresAtMs
+    ) {
+      throw new InvalidNextOpenJob('Job does not match a durable order');
+    }
+    if (order.status !== 'pending') return;
+    const observation = await observations.get(order.intent.symbol, order.target.sessionDate);
     const result = await store.settle({
-      portfolioId: job.portfolioId,
-      orderId: job.orderId,
+      portfolioId,
+      orderId,
       nowMs: nowMs(),
       observation,
+      requireHead: true,
     });
     if (result?.status === 'pending') throw new Error('Next-open order not ready for settlement.');
   }
 
   const inline: NextOpenJobDelivery = { deliver: handle };
 
-  async function prepareDueOrders(delivery: NextOpenJobDelivery) {
-    const orders = await store.listPending(nowMs());
+  async function captureOpenings() {
+    // A blocked account head must not prevent capturing a successor's benchmark.
+    for (const { symbol, target } of await store.listOpenObservationKeys(nowMs())) {
+      try {
+        if (nowMs() >= target.expiresAtMs || (await observations.get(symbol, target.sessionDate))) {
+          continue;
+        }
+        const candidate = await source.opening(symbol, target);
+        if (candidate) await observations.remember(candidate);
+      } catch {
+        reportFailure();
+      }
+    }
+  }
+
+  async function dispatchDueOrders(delivery: NextOpenJobDelivery) {
+    const orders = await (delivery.asynchronous
+      ? store.listDispatchHeads(nowMs())
+      : store.listPending(nowMs()));
     const ready = new Map<string, boolean>();
     const blockedAccounts = new Set<string>();
     for (const order of orders) {
@@ -103,20 +140,13 @@ export function createNextOpenRunner({
       if (blockedAccounts.has(portfolioId)) continue;
       const key = observationId(symbol, target.sessionDate);
       try {
-        if (!ready.has(key)) {
-          let hasOpening = !!(await observations.get(symbol, target.sessionDate));
-          if (!hasOpening && nowMs() < target.expiresAtMs) {
-            const candidate = await source.opening(symbol, target);
-            if (candidate) {
-              await observations.remember(candidate);
-              hasOpening = true;
-            }
+        if (nowMs() < target.expiresAtMs) {
+          if (!ready.has(key))
+            ready.set(key, Boolean(await observations.get(symbol, target.sessionDate)));
+          if (!ready.get(key)) {
+            blockedAccounts.add(portfolioId);
+            continue;
           }
-          ready.set(key, hasOpening);
-        }
-        if (!ready.get(key) && nowMs() < target.expiresAtMs) {
-          blockedAccounts.add(portfolioId);
-          continue;
         }
         await delivery.deliver({
           version: 1,
@@ -153,7 +183,8 @@ export function createNextOpenRunner({
             reportFailure();
           }
         }
-        await prepareDueOrders(delivery);
+        await captureOpenings();
+        await dispatchDueOrders(delivery);
       } finally {
         running = false;
       }

@@ -10,7 +10,7 @@ test('a failed head job does not let a later order overtake it on the same accou
     { portfolioId: 'second', orderId: 'buy', intent: { symbol: 'AAPL' }, target },
   ];
   const runner = createNextOpenRunner({
-    store: { listPending: async () => orders },
+    store: { listPending: async () => orders, listOpenObservationKeys: async () => [] },
     observations: { get: async () => ({}) },
     source: { targetAfter: async () => undefined },
     nowMs: () => 200,
