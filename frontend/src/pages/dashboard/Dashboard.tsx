@@ -14,6 +14,7 @@ import OverallSignalCard from './components/OverallSignalCard';
 
 interface DashboardProps {
   token: string;
+  nextOpenMode: boolean;
   symbol: string;
   onWatchlistRefresh: () => void;
   onSymbolChange: (symbol: string) => void;
@@ -21,6 +22,7 @@ interface DashboardProps {
 
 const Dashboard: React.FC<DashboardProps> = ({
   token,
+  nextOpenMode,
   symbol,
   onWatchlistRefresh,
   onSymbolChange,
@@ -102,7 +104,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             error={semanticError ?? null}
           />
         )}
-        {symbol && (
+        {symbol && !nextOpenMode && (
           <TradeForm
             symbol={symbol}
             token={token}
