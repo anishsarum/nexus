@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory)][string]$AlpacaEnvFile,
     [string]$ReviewedBasisFile,
+    [switch]$RabbitMQ,
     [ValidateRange(1, 65535)][int]$Port = 3031
 )
 
@@ -11,6 +12,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $smoke = -not $ReviewedBasisFile
 $project = if ($smoke) { 'nexus-next-open-smoke' } else { 'nexus-next-open' }
 $composeArgs = @('-p', $project, '-f', 'docker-compose.yml', '-f', 'docker-compose.override.yml', '-f', 'docker-compose.next-open.yml')
+if ($RabbitMQ) { $composeArgs += @('-f', 'docker-compose.next-open-rabbitmq.yml') }
 $keys = @('COMPOSE_DISABLE_ENV_FILE', 'JWT_SECRET', 'NEXUS_ALPACA_ENV_FILE', 'NEXUS_REVIEWED_BASIS_FILE', 'NEXUS_UI_PORT')
 $previous = @{}
 foreach ($key in $keys) { $previous[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }

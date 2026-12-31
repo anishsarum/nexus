@@ -1,0 +1,18 @@
+services:
+  rabbitmq:
+    image: rabbitmq:4.2-alpine
+    hostname: rabbitmq-test
+    environment:
+      RABBITMQ_DEFAULT_USER: nexus-test
+      RABBITMQ_DEFAULT_PASS: nexus-test
+    ports:
+      - '127.0.0.1:${NEXUS_TEST_RABBIT_PORT:?Set a disposable broker port}:5672'
+    volumes:
+      - rabbit-test-data:/var/lib/rabbitmq
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity]
+      interval: 2s
+      timeout: 8s
+      retries: 30
+volumes:
+  rabbit-test-data:

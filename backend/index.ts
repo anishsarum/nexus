@@ -12,6 +12,7 @@ import { createNextOpenRouter } from './routes/next-open';
 import { createAlpacaNextOpenSource } from './trading/next-open-alpaca';
 import { createNextOpenStore } from './trading/next-open-store';
 import { createNextOpenObservationStore, createNextOpenRunner } from './trading/next-open-runner';
+import { startNextOpenRabbitMQ } from './trading/next-open-rabbitmq';
 import { createPaperTradingRouter } from './routes/paper-trading';
 import { createMongoOrderRepository } from './trading/mongo-order-repository';
 import { createTradeQuoteProvider } from './trading/trade-quote';
@@ -121,8 +122,12 @@ async function start() {
     })
   );
   if (runner) {
+    const rabbitUrl = process.env.NEXT_OPEN_RABBITMQ_URL?.trim();
+    const delivery = rabbitUrl
+      ? startNextOpenRabbitMQ({ url: rabbitUrl, store: nextOpenStore, handle: runner.handle })
+      : undefined;
     const tick = () =>
-      void runner.tick().catch(() => console.error('Next-open tick failed; retrying.'));
+      void runner.tick(delivery).catch(() => console.error('Next-open tick failed; retrying.'));
     tick();
     setInterval(tick, 30_000).unref();
     // Do not offer the old last-close execution path in a next-open deployment.
