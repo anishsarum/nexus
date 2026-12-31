@@ -2,7 +2,7 @@ services:
   backend:
     build: ./backend
     ports:
-      - "5001:5001"
+      - "127.0.0.1:5001:5001"
     environment:
       - MONGO_URL=mongodb://mongo:27017/trading?replicaSet=nexus
       - MARKET_DATA_URL=http://python-backend:8000
@@ -14,16 +14,17 @@ services:
   python-backend:
     build: ./backend/python
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
-      - ./backend/python/.env
+      - path: ./backend/python/.env
+        required: false
     depends_on:
       - mongo
       - redis
   frontend:
     build: ./frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:${NEXUS_UI_PORT:-3000}:3000"
     depends_on:
       - backend
   mongo:
@@ -53,7 +54,7 @@ services:
   redis:
     image: redis:latest
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     restart: always
 volumes:
   mongo-data:

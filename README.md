@@ -75,6 +75,12 @@ For the Python backend, add your Finnhub API key to `backend/python/.env` (which
 FINNHUB_API_KEY=your_finnhub_api_key_here
 ```
 
+### Delayed next-open paper orders
+
+The opt-in [next-open pilot](docs/next-open-paper-orders.md) queues AAPL paper
+orders, observes Alpaca's eligible Nasdaq opening price later, and records
+simulated fills in an isolated account. It never places a brokerage order.
+
 ### Keyless interview demo
 
 Run the [interview demo](docs/interview-demo.md) from a clean checkout to see

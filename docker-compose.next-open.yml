@@ -1,0 +1,18 @@
+services:
+  frontend:
+    environment:
+      VITE_NEXT_OPEN_PAPER: 'true'
+  backend:
+    env_file:
+      - path: ${NEXUS_ALPACA_ENV_FILE:?Set NEXUS_ALPACA_ENV_FILE to the local Alpaca credentials file}
+        format: raw
+    environment:
+      NEXT_OPEN_PAPER_ENABLED: 'true'
+      NEXT_OPEN_REVIEWED_BASIS_FILE: /run/next-open/reviewed-basis.json
+    volumes:
+      - type: bind
+        source: ${NEXUS_REVIEWED_BASIS_FILE:?Set NEXUS_REVIEWED_BASIS_FILE to the reviewed-basis JSON file}
+        target: /run/next-open/reviewed-basis.json
+        read_only: true
+        bind:
+          create_host_path: false

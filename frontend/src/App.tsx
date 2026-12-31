@@ -7,12 +7,14 @@ import SignUp from './pages/sign-up/SignUp';
 import Dashboard from './pages/dashboard/Dashboard';
 import Portfolio from './pages/portfolio/Portfolio';
 import ReplayDemo from './pages/replay/ReplayDemo';
+import NextOpenOrders from './pages/next-open/NextOpenOrders';
 import SidebarLayout from './components/SidebarLayout';
 import MarketingPage from './pages/marketing-page/MarketingPage';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
 const AppContent: React.FC = () => {
   const { token, logout } = useAuth();
+  const nextOpenMode = import.meta.env.VITE_NEXT_OPEN_PAPER === 'true';
   const [selectedSymbol, setSelectedSymbol] = React.useState<string>('');
   const [watchlistRefreshKey, setWatchlistRefreshKey] = React.useState<number>(0);
 
@@ -35,7 +37,7 @@ const AppContent: React.FC = () => {
         </Routes>
       ) : (
         <>
-          <TopBar onLogout={logout} />
+          <TopBar onLogout={logout} nextOpenMode={nextOpenMode} />
           <SidebarLayout
             token={token}
             onSelectTicker={handleSelectTicker}
@@ -52,13 +54,18 @@ const AppContent: React.FC = () => {
               }}
             >
               <Routes>
-                <Route path="/portfolio" element={<Portfolio />} />
+                <Route
+                  path="/portfolio"
+                  element={nextOpenMode ? <Navigate to="/next-open" replace /> : <Portfolio />}
+                />
                 <Route path="/replay" element={<ReplayDemo />} />
+                <Route path="/next-open" element={<NextOpenOrders />} />
                 <Route
                   path="/dashboard"
                   element={
                     <Dashboard
                       token={token}
+                      nextOpenMode={nextOpenMode}
                       symbol={selectedSymbol}
                       onWatchlistRefresh={handleWatchlistRefresh}
                       onSymbolChange={setSelectedSymbol}
