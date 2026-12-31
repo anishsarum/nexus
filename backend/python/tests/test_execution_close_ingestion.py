@@ -1,4 +1,5 @@
 import asyncio
+import json
 import re
 import subprocess
 from pathlib import Path
@@ -16,6 +17,8 @@ from execution_close_ingestion import (
     InvalidClose,
     ingest_close,
 )
+from execution_close_reader import CloseCache, read_close
+from routes.trading import parse_utc
 
 TARGET = CloseTarget("NXS", "NYSE", "2025-11-28", "NXS:synthetic-v1")
 AS_OF = "2025-11-29T01:00:00Z"
@@ -156,6 +159,57 @@ def test_unconfirmed_write_never_returns_a_replay_receipt(failure):
     else:
         closes.insert_one.assert_awaited_once()
         closes.find_one.assert_not_awaited()
+
+
+def test_warm_cache_cannot_move_publish_time_earlier(mongo_uri):
+    async def exercise():
+        async with connect(mongo_uri) as client:
+            db = client.cutoff_close
+            await ingest_close(db, TARGET, CLOSE, as_of=AS_OF)
+            client_cache = MagicMock()
+            client_cache.get = AsyncMock(return_value=json.dumps(CLOSE))
+            client_cache.set = AsyncMock()
+            cache = CloseCache(client_cache, "cutoff-test")
+            before_publication = parse_utc("2025-11-28T18:05:00Z")
+            at_publication = parse_utc(CLOSE["publishedAt"])
+            assert await read_close(db, TARGET, before_publication, cache=cache) is None
+            assert await read_close(db, TARGET, before_publication) is None
+            cold = await read_close(db, TARGET, at_publication)
+            warm = await read_close(db, TARGET, at_publication, cache=cache)
+            assert cold and cold.source == "mongo"
+            assert warm and warm.source == "redis"
+            assert cold.quote == warm.quote
+            client_cache.set.assert_not_awaited()
+
+    asyncio.run(exercise())
+
+
+def test_cache_isolates_databases_and_deeply_nested_payloads(mongo_uri):
+    async def exercise():
+        async with connect(mongo_uri) as client:
+            db = client.cache_scope_close
+            await ingest_close(db, TARGET, CLOSE, as_of=AS_OF)
+            records = {}
+
+            async def set_record(key, value, *, ex):
+                records[key] = value
+
+            client_cache = MagicMock()
+            client_cache.get = AsyncMock(side_effect=records.get)
+            client_cache.set = AsyncMock(side_effect=set_record)
+            cache = CloseCache(client_cache, "scope-test")
+            cutoff = parse_utc(AS_OF)
+            first = await read_close(db, TARGET, cutoff, cache=cache)
+            assert first and first.source == "mongo"
+            assert (
+                await read_close(client.no_closes, TARGET, cutoff, cache=cache) is None
+            )
+            records[cache.key(db.name, TARGET)] = "[" * 1100 + "]" * 1100
+            repaired = await read_close(db, TARGET, cutoff, cache=cache)
+            assert repaired == first
+            assert json.loads(records[cache.key(db.name, TARGET)]) == CLOSE
+
+    asyncio.run(exercise())
 
 
 def test_concurrent_imports_return_one_insert_for_the_same_identity(mongo_uri):

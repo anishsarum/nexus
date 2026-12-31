@@ -13,7 +13,14 @@ from pymongo.read_concern import ReadConcern
 from pymongo.read_preferences import ReadPreference
 from pymongo.write_concern import WriteConcern
 
-from routes.trading import SYMBOL, format_utc, parse_utc, select_quote
+from routes.trading import (
+    SYMBOL,
+    ExecutionQuote,
+    UtcInstant,
+    format_utc,
+    parse_utc,
+    select_quote,
+)
 
 
 @dataclass(frozen=True)
@@ -44,9 +51,9 @@ class IngestionRetryRequired(RuntimeError):
     """Mongo could not confirm the outcome; retry the same validated input."""
 
 
-def _verified_record(
-    target: CloseTarget, candidate: object, as_of: str
-) -> dict[str, str]:
+def select_target_quote(
+    target: CloseTarget, candidate: object, cutoff: UtcInstant
+) -> ExecutionQuote:
     if (
         not SYMBOL.fullmatch(target.symbol)
         or target.symbol != target.symbol.upper()
@@ -55,8 +62,7 @@ def _verified_record(
     ):
         raise InvalidClose("Close does not match the expected listing")
     try:
-        quote = select_quote(target.symbol, candidate, parse_utc(as_of))
-        published_at = format_utc(parse_utc(candidate.get("publishedAt")))
+        quote = select_quote(target.symbol, candidate, cutoff)
     except HTTPException as error:
         raise InvalidClose("Close failed execution-feed validation") from error
     if (
@@ -64,6 +70,17 @@ def _verified_record(
         or quote.splitEpoch != target.split_epoch
     ):
         raise InvalidClose("Close does not match the expected session and share basis")
+    return quote
+
+
+def _verified_record(
+    target: CloseTarget, candidate: dict[str, str], as_of: str
+) -> dict[str, str]:
+    try:
+        quote = select_target_quote(target, candidate, parse_utc(as_of))
+        published_at = format_utc(parse_utc(candidate.get("publishedAt")))
+    except HTTPException as error:
+        raise InvalidClose("Close failed execution-feed validation") from error
 
     # Use the feed's field names, but persist only verified facts, not the request cutoff.
     return {
@@ -81,17 +98,9 @@ def _verified_record(
     }
 
 
-async def ingest_close(
-    database: AsyncDatabase[dict[str, str]],
-    target: CloseTarget,
-    candidate: object,
-    *,
-    as_of: str,
-) -> IngestionReceipt:
-    """Validate using an explicit cutoff and insert once, without fetching quotes."""
-    row = await asyncio.to_thread(_verified_record, target, candidate, as_of)
+def close_identity(target: CloseTarget) -> str:
     # JSON array boundaries make this collision-free without a hash or a separator convention.
-    ingestion_id = json.dumps(
+    return json.dumps(
         [
             "execution-close-v1",
             target.exchange,
@@ -101,13 +110,31 @@ async def ingest_close(
         ],
         separators=(",", ":"),
     )
-    row["_id"] = ingestion_id
-    closes = database.get_collection(
+
+
+def close_collection(database: AsyncDatabase[dict[str, str]]):
+    return database.get_collection(
         "execution_closes_v1",
         read_preference=ReadPreference.PRIMARY,
         read_concern=ReadConcern("majority"),
         write_concern=WriteConcern("majority"),
     )
+
+
+async def ingest_close(
+    database: AsyncDatabase[dict[str, str]],
+    target: CloseTarget,
+    candidate: object,
+    *,
+    as_of: str,
+) -> IngestionReceipt:
+    """Validate using an explicit cutoff and insert once, without fetching quotes."""
+    if not isinstance(candidate, dict):
+        raise InvalidClose("Close does not match the expected listing")
+    row = await asyncio.to_thread(_verified_record, target, candidate, as_of)
+    ingestion_id = close_identity(target)
+    row["_id"] = ingestion_id
+    closes = close_collection(database)
     try:
         with timeout(5):
             async with database.client.start_session(

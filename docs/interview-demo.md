@@ -46,15 +46,17 @@ project, network, and volumes. Mongo and FastAPI use automatically assigned
 loopback ports; Redis has no published port. The Node HTTP server binds only
 to loopback and signs a token locally with a throwaway JWT secret.
 
-The demo FastAPI process seeds one synthetic close in Mongo during startup.
-Its `/ready` endpoint checks Mongo and Redis; the runner stops Redis at the end
-and verifies readiness changes from `200` to `503`. Its fixture reader fetches the
-raw close from Redis or reads it from Mongo and caches it. Either way the real
-FastAPI quote route calls the same `select_quote` for exchange calendar,
-publication cutoff, and split-basis validation. The demo counts and blocks
-outbound sends by the execution provider's HTTP client before network I/O. The
-fixed clocks, fixture reader, and counters exist only in the demo launchers:
-there is no production switch for them. Normal trading still requires a
+The demo FastAPI process ingests one synthetic close in Mongo during startup
+using the same standalone importer and read-through reader tested for NEXUS-21.
+Every read rechecks the exchange calendar, publication cutoff and share basis.
+The runner verifies that cold, warm, and evicted caches return the same quote,
+that invalid entries fall back to Mongo, and that missing eligible data cannot
+mutate the portfolio. It stops Redis and verifies the quote service stays ready
+and an eligible order still fills from Mongo.
+
+The demo counts and blocks outbound sends by the execution provider's HTTP
+client before network I/O. The fixed clocks, synthetic target and counters exist
+only in the demo launcher. Normal trading still requires a
 [verified execution feed](execution-feed.md) and fails closed without one.
 
 The runner closes Node/Mongo connections and runs Compose teardown even when

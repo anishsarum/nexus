@@ -17,7 +17,14 @@ const fixture = JSON.parse(
 const { symbol, sessionDate, closedAt, splitEpoch } = fixture;
 const asOfMs = Date.parse('2025-11-29T16:00:00Z');
 const portfolioId = '000000000000000000000006';
-const cacheKey = `interview:execution-close:${symbol}`;
+const closeId = JSON.stringify([
+  'execution-close-v1',
+  fixture.exchange,
+  symbol,
+  sessionDate,
+  splitEpoch,
+]);
+const cacheKey = `nexus:verified-close:${JSON.stringify(['keyless-demo', 'interview'])}:${closeId}`;
 
 async function replay(t) {
   const run = () =>
@@ -82,7 +89,9 @@ test('Keyless interview demo: manual orders and deterministic replay', async (t)
     }
   });
   try {
-    await compose('up', '--build', '--detach', '--wait', '--wait-timeout', '90');
+    // The quote service must start and become healthy before Redis even exists.
+    await compose('up', '--build', '--detach', '--wait', '--wait-timeout', '90', 'quotes');
+    await compose('up', '--detach', '--wait', '--wait-timeout', '30', 'redis');
   } catch (error) {
     t.diagnostic((await compose('logs', '--no-color').catch(() => ({}))).stdout ?? '');
     throw error;
@@ -112,7 +121,8 @@ test('Keyless interview demo: manual orders and deterministic replay', async (t)
   });
   await connection.asPromise();
   assert.equal((await connection.db.admin().command({ hello: 1 })).setName, 'nexus-test');
-  assert.equal(await connection.db.collection('execution_closes').countDocuments(), 1);
+  const closes = connection.db.collection('execution_closes_v1');
+  assert.deepEqual(await closes.find().toArray(), [{ _id: closeId, ...fixture }]);
 
   // Set before importing the real auth middleware; nothing is read from .env.
   env.JWT_SECRET = randomUUID();
@@ -221,8 +231,26 @@ test('Keyless interview demo: manual orders and deterministic replay', async (t)
       },
     ],
     ['unpublished at cutoff', { publishedAt: '2025-11-29T16:00:01Z' }],
-    ['wrong share basis', { currentSplitEpoch: 'NXS:synthetic-v2' }],
+    [
+      'wrong share basis',
+      { splitEpoch: 'NXS:synthetic-v2', currentSplitEpoch: 'NXS:synthetic-v2' },
+    ],
   ];
+  // An ineligible cache entry cannot hide a valid Mongo record.
+  assert.equal(
+    await redis('SET', cacheKey, JSON.stringify({ ...fixture, ...invalid[2][1] })),
+    'OK'
+  );
+  const read = await request(`${quoteBase}/api/v1/trading/quote/${symbol}`);
+  assert.equal(read.status, 200);
+  assert.equal((await read.json()).price, fixture.price);
+  assert.deepEqual(JSON.parse(await redis('GET', cacheKey)), fixture);
+  await checkStats(2, 3);
+
+  // Remove the source only in this disposable fixture. Invalid cache entries cannot
+  // substitute for the missing snapshot or mutate the portfolio.
+  const verified = await closes.findOneAndDelete({ _id: closeId });
+  assert.ok(verified);
   for (const [index, [reason, overrides]] of invalid.entries()) {
     assert.equal(await redis('SET', cacheKey, JSON.stringify({ ...fixture, ...overrides })), 'OK');
     const rejected = await order(5 + index, 'sell', 1);
@@ -232,13 +260,15 @@ test('Keyless interview demo: manual orders and deterministic replay', async (t)
     assert.deepEqual(await portfolio(), before);
     t.diagnostic(`manual Redis ${reason}: 503 QUOTE_UNAVAILABLE; portfolio unchanged`);
   }
-  await checkStats(5, 2);
+  await checkStats(2, 3);
   assert.deepEqual(await positions.findOne({ _id: portfolioId }), persisted);
   assert.equal(await outcomes.countDocuments({ portfolioId }), 4);
   await replay(t);
 
-  assert.equal((await request(`${quoteBase}/ready`)).status, 200);
+  await closes.insertOne(verified);
   await compose('stop', 'redis');
-  assert.equal((await request(`${quoteBase}/ready`)).status, 503);
-  t.diagnostic('quote readiness: 200 with Mongo and Redis, 503 after Redis stops');
+  assert.equal((await request(`${quoteBase}/ready`)).status, 200);
+  await fillOrder(8, 'sell', 1, 'Mongo while Redis is down');
+  await checkStats(2, 4);
+  assert.equal(await outcomes.countDocuments({ portfolioId }), 5);
 });

@@ -12,11 +12,11 @@ services:
       - '127.0.0.1::8000'
     volumes:
       - ../python/routes:/app/routes:ro
+      - ../python/execution_close_ingestion.py:/app/execution_close_ingestion.py:ro
+      - ../python/execution_close_reader.py:/app/execution_close_reader.py:ro
       - ./interview/interview-close.json:/app/close.json:ro
     depends_on:
       mongo:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     healthcheck:
       test:

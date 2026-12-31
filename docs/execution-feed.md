@@ -45,3 +45,9 @@ python -m pytest -q tests/test_trading_quote.py tests/test_execution_close_inges
 ```
 
 The ingestion tests start their own disposable MongoDB, assert both the receipts and the stored record, and require no feed credentials.
+
+## Mongo read path and Redis (NEXUS-21)
+
+`read_close` looks up the independently qualified listing, session and share basis by the same immutable ID used at ingestion. It checks the stored close again at the caller's cutoff, so a cached record published later is no more eligible than a Mongo record published later. Missing, invalid, or unavailable Redis is a miss; the reader tries Mongo and never fetches from a provider. Ineligible data cannot produce a quote. Redis entries expire after five minutes and are scoped by deployment dataset and database. Configure a unique dataset name per authoritative deployment sharing a Redis instance and restrict writes to trusted clients; schema validation is not proof of origin. If the database is restored or records are reset outside the insert-only contract, clear the corresponding cache namespace first.
+
+The [keyless interview test](interview-demo.md) wires the reader into FastAPI for a synthetic listing and exercises the Express order path with disposable Mongo and Redis. This is not a live-provider cutover: provider translation and qualification of the current share basis remain separate from the read path, and the next-open pilot is unchanged.
