@@ -75,7 +75,7 @@ const AppContent: React.FC = () => {
   );
 };
 
-import AppTheme from './pages/shared-theme/AppTheme';
+import AppTheme from './theme/AppTheme';
 
 const App: React.FC = () => (
   <AppTheme>
