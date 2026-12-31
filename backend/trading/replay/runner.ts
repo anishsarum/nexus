@@ -113,18 +113,18 @@ function resolveOpen(
     : { portfolio, outcome: { kind: 'rejected', atMs, reason: result.error } };
 }
 
-/** Replay fixture time only. Bad schedules throw; malformed decision observations are ignored. */
-export function runReplay(
-  fixture: ReplayFixture,
-  strategy: ReplayStrategy,
-  startingPortfolio: PortfolioSnapshot
-): ReplayReport {
+/** Evaluate a fixture close against the caller's portfolio, without replaying any trades. */
+export function createReplayDecisionRunner(fixture: ReplayFixture, strategy: ReplayStrategy) {
   const { symbol, sessions } = fixture;
   validateSessions(sessions);
-  const strategyVersion = strategy.version;
-  const strategyConfig = { ...strategy.config };
-  const timeline: ReplayTimelineEntry[] = [];
-  const closes: { priceCents: number; availableAtMs: number; sessionDate: string }[] = [];
+  const closes = sessions.flatMap(({ date, closeAtMs, close }) =>
+    close &&
+    isPositivePrice(close.priceCents) &&
+    Number.isSafeInteger(close.availableAtMs) &&
+    close.availableAtMs >= closeAtMs
+      ? [{ priceCents: close.priceCents, availableAtMs: close.availableAtMs, sessionDate: date }]
+      : []
+  );
   const news = fixture.news.filter(
     (row) =>
       row &&
@@ -137,6 +137,34 @@ export function runReplay(
       row.score >= -1 &&
       row.score <= 1
   );
+  return (session: ReplaySession, portfolio: PortfolioSnapshot): StrategyDecision => {
+    const { date: sessionDate, closeAtMs: atMs } = session;
+    return cloneDecision(
+      strategy.decide({
+        symbol,
+        atMs,
+        sessionDate,
+        closes: closes.filter((row) => row.availableAtMs <= atMs).map((row) => ({ ...row })),
+        news: news
+          .filter((row) => row.publishedAtMs <= atMs && row.availableAtMs <= atMs)
+          .map((row) => ({ ...row })),
+        portfolio: clonePortfolio(portfolio),
+      })
+    );
+  };
+}
+
+/** Replay fixture time only. Bad schedules throw; malformed decision observations are ignored. */
+export function runReplay(
+  fixture: ReplayFixture,
+  strategy: ReplayStrategy,
+  startingPortfolio: PortfolioSnapshot
+): ReplayReport {
+  const { symbol, sessions } = fixture;
+  const decide = createReplayDecisionRunner(fixture, strategy);
+  const strategyVersion = strategy.version;
+  const strategyConfig = { ...strategy.config };
+  const timeline: ReplayTimelineEntry[] = [];
   let portfolio = clonePortfolio(startingPortfolio);
   let pending: PendingOrder | undefined;
 
@@ -149,31 +177,8 @@ export function runReplay(
       pending = undefined;
     }
 
-    const { date: sessionDate, closeAtMs: atMs, close } = session;
-    if (
-      close &&
-      isPositivePrice(close.priceCents) &&
-      Number.isSafeInteger(close.availableAtMs) &&
-      close.availableAtMs >= atMs
-    ) {
-      closes.push({
-        priceCents: close.priceCents,
-        availableAtMs: close.availableAtMs,
-        sessionDate,
-      });
-    }
-    const decision = cloneDecision(
-      strategy.decide({
-        symbol,
-        atMs,
-        sessionDate,
-        closes: closes.filter((row) => row.availableAtMs <= atMs).map((row) => ({ ...row })),
-        news: news
-          .filter((row) => row.publishedAtMs <= atMs && row.availableAtMs <= atMs)
-          .map((row) => ({ ...row })),
-        portfolio: clonePortfolio(portfolio),
-      })
-    );
+    const { date: sessionDate, closeAtMs: atMs } = session;
+    const decision = decide(session, portfolio);
     const entry = { sessionDate, decisionAtMs: atMs, decision };
     if (decision.kind === 'skip') {
       timeline.push({ ...entry, targetOpen: null, outcome: { kind: 'skipped', atMs } });
