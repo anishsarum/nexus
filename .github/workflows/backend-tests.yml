@@ -20,8 +20,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
-      - run: npm test
-      - run: node --test test/interview/run.mjs
+      - run: npm test # Includes the keyless interview integration.
 
   market-data:
     runs-on: ubuntu-latest
