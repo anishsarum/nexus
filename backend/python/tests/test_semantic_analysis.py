@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from routes import semantic_analysis as route
 
-
 URL = "/api/semantic-analysis?symbol=AAPL&start_date=2025-11-21&end_date=2025-11-28"
 PRODUCTION_FACTORY = route.create_analyzer
 
@@ -101,16 +100,22 @@ def test_empty_news_does_not_load_model(news_api):
     factory.assert_not_called()
 
 
-@pytest.mark.parametrize("response", [
-    httpx.Response(200, content=b"not JSON"),
-    httpx.Response(200, json={"error": "private upstream detail"}),
-    httpx.Response(200, json=[None, {"unexpected": "Not an article"}]),
-    httpx.Response(200, content=(
-        b'[{"headline":"Headline","datetime":1,"source":"Publisher",'
-        b'"url":"https://news.example/","extra":NaN}]'
-    )),
-    httpx.Response(429, text="private upstream detail"),
-])
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, content=b"not JSON"),
+        httpx.Response(200, json={"error": "private upstream detail"}),
+        httpx.Response(200, json=[None, {"unexpected": "Not an article"}]),
+        httpx.Response(
+            200,
+            content=(
+                b'[{"headline":"Headline","datetime":1,"source":"Publisher",'
+                b'"url":"https://news.example/","extra":NaN}]'
+            ),
+        ),
+        httpx.Response(429, text="private upstream detail"),
+    ],
+)
 def test_unavailable_news_does_not_load_model(news_api, response):
     client, upstream, factory = news_api
     upstream.return_value = response
@@ -191,7 +196,10 @@ def test_model_initialization_failure_preserves_raw_news(news_api):
 
 def test_keeps_raw_articles_that_are_not_eligible_for_display_scoring(news_api):
     client, upstream, factory = news_api
-    raw = [{"headline": "No date", "id": 7}, {**article("Invalid timestamp"), "datetime": None}]
+    raw = [
+        {"headline": "No date", "id": 7},
+        {**article("Invalid timestamp"), "datetime": None},
+    ]
     upstream.return_value = httpx.Response(200, json=raw)
     response = client.get(URL)
     assert response.status_code == 200
@@ -282,7 +290,9 @@ def test_production_loader_is_lazy_single_flight_and_reused(news_api, monkeypatc
             route._scoring_slot.release()
 
 
-def test_stalled_prediction_returns_raw_news_and_stops_before_next_headline(news_api, monkeypatch):
+def test_stalled_prediction_returns_raw_news_and_stops_before_next_headline(
+    news_api, monkeypatch
+):
     client, upstream, factory = news_api
     started, release = Event(), Event()
     factory.side_effect = None
@@ -327,9 +337,17 @@ def test_caps_scoring_work_without_truncating_raw_news(news_api, monkeypatch):
 
 def test_scores_only_successful_articles_and_applies_legacy_counts(news_api):
     client, upstream, factory = news_api
-    raw = [article(title) for title in (
-        "Raises", "Positive", "Returns an error", "Invalid scores", "Neutral", "Negative"
-    )]
+    raw = [
+        article(title)
+        for title in (
+            "Raises",
+            "Positive",
+            "Returns an error",
+            "Invalid scores",
+            "Neutral",
+            "Negative",
+        )
+    ]
     upstream.return_value = httpx.Response(200, json=[None, *raw])
     factory.side_effect = None
     factory.return_value.analyze.side_effect = [
@@ -345,17 +363,26 @@ def test_scores_only_successful_articles_and_applies_legacy_counts(news_api):
     request = upstream.call_args.args[0]
     assert request.url.path == "/api/v1/company-news"
     assert dict(request.url.params) == {
-        "symbol": "AAPL", "from": "2025-11-21", "to": "2025-11-28", "token": "test-token"
+        "symbol": "AAPL",
+        "from": "2025-11-21",
+        "to": "2025-11-28",
+        "token": "test-token",
     }
     body = response.json()
     assert body["news_availability"] == "available"
     assert body["sentiment_availability"] == "partial"
     assert body["raw_news"] == raw
-    assert [item["headline"] for item in body["news"]] == ["Positive", "Neutral", "Negative"]
-    assert body["recent_news"] == [{
-        **{key: raw[1][key] for key in ("headline", "datetime", "source", "url")},
-        "finbert_sentiment": sentiment(0, 0, 1),
-    }]
+    assert [item["headline"] for item in body["news"]] == [
+        "Positive",
+        "Neutral",
+        "Negative",
+    ]
+    assert body["recent_news"] == [
+        {
+            **{key: raw[1][key] for key in ("headline", "datetime", "source", "url")},
+            "finbert_sentiment": sentiment(0, 0, 1),
+        }
+    ]
     assert body["overall_sentiment"] == {
         "label": "positive",
         "scores": {"negative": 0.0, "neutral": 0.375, "positive": 0.625},

@@ -42,12 +42,20 @@ async def fetch_news(client: httpx.AsyncClient, symbol: str, start: str, end: st
         async with client.stream(
             "GET",
             FINNHUB_NEWS_URL,
-            params={"symbol": symbol, "from": start, "to": end, "token": FINNHUB_API_KEY},
+            params={
+                "symbol": symbol,
+                "from": start,
+                "to": end,
+                "token": FINNHUB_API_KEY,
+            },
             headers={"Accept-Encoding": "identity"},
         ) as response:
             if response.status_code != 200:
                 raise NewsUnavailable("Failed to fetch news")
-            if response.headers.get("Content-Encoding", "identity").strip().lower() != "identity":
+            if (
+                response.headers.get("Content-Encoding", "identity").strip().lower()
+                != "identity"
+            ):
                 raise NewsUnavailable("Unexpected news response encoding")
             body = bytearray()
             async for chunk in response.aiter_raw():
@@ -73,7 +81,12 @@ async def fetch_news(client: httpx.AsyncClient, symbol: str, start: str, end: st
 
 
 def is_raw_article(item):
-    if not isinstance(item, dict) or not item.keys() & {"headline", "id", "summary", "url"}:
+    if not isinstance(item, dict) or not item.keys() & {
+        "headline",
+        "id",
+        "summary",
+        "url",
+    }:
         return False
     try:
         json.dumps(item, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -117,9 +130,12 @@ def score_articles(articles, analyzer, deadline):
             break
         try:
             sentiment = analyzer.analyze(article["headline"])
-        except Exception:
+        except Exception:  # noqa: BLE001, S112 — one model failure must not discard other articles.
             continue
-        if not isinstance(sentiment, dict) or sentiment.get("sentiment") not in SENTIMENT_LABELS:
+        if (
+            not isinstance(sentiment, dict)
+            or sentiment.get("sentiment") not in SENTIMENT_LABELS
+        ):
             continue
         scores = sentiment.get("scores")
         if not isinstance(scores, dict) or not all(
@@ -130,10 +146,15 @@ def score_articles(articles, analyzer, deadline):
         scores = {label: scores[label] for label in SENTIMENT_LABELS}
         if not isclose(sum(scores.values()), 1.0, rel_tol=1e-5):
             continue
-        scored.append({
-            **article,
-            "finbert_sentiment": {"sentiment": sentiment["sentiment"], "scores": scores},
-        })
+        scored.append(
+            {
+                **article,
+                "finbert_sentiment": {
+                    "sentiment": sentiment["sentiment"],
+                    "scores": scores,
+                },
+            }
+        )
     return scored
 
 
@@ -157,7 +178,7 @@ async def score_with_budget(articles):
             if monotonic() < deadline:
                 try:
                     analyzer = create_analyzer()
-                except Exception:
+                except Exception:  # noqa: BLE001 — model initialization is optional for news.
                     _scoring_retry_at = monotonic() + SCORING_RETRY_SECONDS
                 else:
                     scored = score_articles(articles, analyzer, deadline)
@@ -172,7 +193,9 @@ async def score_with_budget(articles):
         _scoring_slot.release()
         return []
     try:
-        return await asyncio.wait_for(asyncio.wrap_future(result), max(0, deadline - monotonic()))
+        return await asyncio.wait_for(
+            asyncio.wrap_future(result), max(0, deadline - monotonic())
+        )
     except asyncio.TimeoutError:
         return []
 
@@ -181,7 +204,9 @@ def aggregate_sentiment(articles):
     if not articles:
         return None
     scores = {
-        label: sum(article["finbert_sentiment"]["scores"][label] for article in articles)
+        label: sum(
+            article["finbert_sentiment"]["scores"][label] for article in articles
+        )
         / len(articles)
         for label in SENTIMENT_LABELS
     }
@@ -235,7 +260,9 @@ async def semantic_analysis(
         return JSONResponse({**result, "news_availability": "empty"})
 
     candidates = (normalize_article(item) for item in raw_news)
-    articles = list(islice((item for item in candidates if item is not None), MAX_SCORING_ARTICLES))
+    articles = list(
+        islice((item for item in candidates if item is not None), MAX_SCORING_ARTICLES)
+    )
     scored = await score_with_budget(articles) if articles else []
     if not articles:
         sentiment_availability = "not_attempted"
@@ -245,12 +272,14 @@ async def semantic_analysis(
         sentiment_availability = "partial"
     else:
         sentiment_availability = "available"
-    return JSONResponse({
-        **result,
-        "news_availability": "available",
-        "sentiment_availability": sentiment_availability,
-        "raw_news": raw_news,
-        "news": scored,
-        "recent_news": scored[:recent_count],
-        "overall_sentiment": aggregate_sentiment(scored[:overall_count]),
-    })
+    return JSONResponse(
+        {
+            **result,
+            "news_availability": "available",
+            "sentiment_availability": sentiment_availability,
+            "raw_news": raw_news,
+            "news": scored,
+            "recent_news": scored[:recent_count],
+            "overall_sentiment": aggregate_sentiment(scored[:overall_count]),
+        }
+    )
