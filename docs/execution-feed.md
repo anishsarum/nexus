@@ -30,3 +30,18 @@ The source serves `GET /v1/equities/{symbol}/execution-close?asOf=<UTC ISO-8601 
 FastAPI returns the effective `asOf` cutoff to Node, which uses it for the fill timestamp. A holding whose stored basis differs from the verified quote, or whose basis is missing, blocks both buys and sells. Node retains the last successfully executed cutoff and basis per symbol even after liquidation so a delayed order cannot reopen an older basis. Neither rejection attempts to reconcile shares or cash. Legacy portfolio documents are not migrated.
 
 Before cutover, provision the HTTPS feed on a trusted network, confirm how it signals final closes and covers corporate actions, and smoke-test a finalized early close and a split transition. Do not enable orders on an unchecked feed. The fixed replay demo is independent of this configuration.
+
+## Repeat-safe close ingestion (NEXUS-24)
+
+The standalone Python `ingest_close` function is not wired into FastAPI or the trading workflow. It takes a feed-contract payload and an independent expected exchange, symbol, session, and share basis. Supply an explicit UTC cutoff at which that session is the latest completed session and its final close has been published. The same validator used by the quote route checks the calendar, finality, publication and basis before any write. The caller is responsible for independently verifying those inputs; the importer does not fetch market data or corporate actions.
+
+Mongo stores the first verified close in `execution_closes_v1` with a majority write. The ID comprises the exchange, symbol, session date and share basis; neither provider nor cutoff is part of the identity. An equivalent repeat returns the same ID with `inserted=False` and does not change the row. A different close for the same ID is rejected rather than used as a correction. If Mongo cannot confirm the outcome before the deadline, retry the same payload and context; an unconfirmed outcome is not a receipt. Redis, provider translation, scheduling and live activation are out of scope.
+
+From `backend/python/`, with Python 3.10 and Docker Compose available:
+
+```sh
+python -m pip install -r requirements-ingestion.txt pytest==8.4.2
+python -m pytest -q tests/test_trading_quote.py tests/test_execution_close_ingestion.py
+```
+
+The ingestion tests start their own disposable MongoDB, assert both the receipts and the stored record, and require no feed credentials.

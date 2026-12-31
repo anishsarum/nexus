@@ -125,6 +125,10 @@ python -m pip install -r requirements-market-data.txt pytest==8.4.2
 python -m pytest -q tests/test_trading_quote.py
 ```
 
+The separate [close-ingestion tests](docs/execution-feed.md#repeat-safe-close-ingestion-nexus-24)
+verify repeat imports against disposable MongoDB. They do not start the app or
+contact a market provider.
+
 ### Paper trading cutover
 
 **Do not cut over a running deployment yet.** The code fails closed without an
