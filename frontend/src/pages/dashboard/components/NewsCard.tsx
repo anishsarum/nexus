@@ -1,13 +1,5 @@
 import React from 'react';
-import {
-  Card,
-  CardContent,
-  Typography,
-  List,
-  ListItem,
-  ListItemText,
-  CircularProgress,
-} from '@mui/material';
+import { Card, CardContent, Typography, List, ListItem, ListItemText } from '@mui/material';
 
 interface NewsItem {
   headline: string;
@@ -26,28 +18,25 @@ interface NewsItem {
 
 interface NewsCardProps {
   news: NewsItem[];
-  loading?: boolean;
-  error?: string | null;
 }
 
-const NewsCard: React.FC<NewsCardProps> = ({ news, loading, error }) => {
+const NewsCard: React.FC<NewsCardProps> = ({ news }) => {
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent>
         <Typography variant="h6" gutterBottom>
           Recent News & Sentiment
         </Typography>
-        {loading && <CircularProgress size={24} />}
-        {error && <Typography color="error">{error}</Typography>}
-        <List>
-          {news && news.length > 0 ? (
-            news.map((item, idx) => (
+        {news.length > 0 ? (
+          <List>
+            {news.map((item, idx) => (
               <ListItem
                 key={idx}
                 alignItems="flex-start"
-                sx={{ display: 'flex', justifyContent: 'space-between' }}
+                sx={{ flexWrap: 'wrap', columnGap: 2, px: { xs: 0, sm: 2 } }}
               >
                 <ListItemText
+                  sx={{ minWidth: 0, flexBasis: 'min(100%, 12rem)' }}
                   primary={
                     <a href={item.url} target="_blank" rel="noopener noreferrer">
                       {item.headline}
@@ -57,7 +46,7 @@ const NewsCard: React.FC<NewsCardProps> = ({ news, loading, error }) => {
                 />
                 <Typography
                   variant="body2"
-                  sx={{ ml: 2 }}
+                  sx={{ my: 0.75 }}
                   color={
                     item.finbert_sentiment.sentiment === 'positive'
                       ? 'success.main'
@@ -70,11 +59,11 @@ const NewsCard: React.FC<NewsCardProps> = ({ news, loading, error }) => {
                     item.finbert_sentiment.sentiment.slice(1)}
                 </Typography>
               </ListItem>
-            ))
-          ) : (
-            <Typography>No news available.</Typography>
-          )}
-        </List>
+            ))}
+          </List>
+        ) : (
+          <Typography>No news available.</Typography>
+        )}
       </CardContent>
     </Card>
   );

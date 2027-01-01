@@ -49,6 +49,15 @@ async function openFixture(t, width, { loseReceipt = false, firstPrice } = {}) {
   });
   t.after(() => context.close());
   await context.addInitScript((value) => globalThis.localStorage.setItem('token', value), token);
+  if (firstPrice) {
+    await context.addInitScript(() => {
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (url, init) =>
+        typeof url === 'string' && url.endsWith('/stock/AAPL/price')
+          ? fetch(url, { ...init, signal: undefined })
+          : fetch(url, init);
+    });
+  }
   const orders = [];
   const unexpected = [];
   let portfolioReads = 0;
@@ -251,10 +260,11 @@ test('portfolio Sell All: 503 leaves cash and holdings intact; retry refreshes a
   assert.equal(portfolioReads(), readsBeforeSell);
   assert.ok(await row.getByRole('cell', { name: '3', exact: true }).isVisible());
   assert.ok(await page.getByText('$1,000.00', { exact: true }).isVisible());
-  assert.equal(await page.getByRole('status').textContent(), '');
+  assert.equal(await page.locator('main').getByRole('status').textContent(), '');
   await page.reload();
   await sellAll.click();
   await page
+    .locator('main')
     .getByRole('status')
     .getByText(`Sold 3 AAPL at $123.07 per share. Exchange session: ${sessionDate}.`, {
       exact: true,

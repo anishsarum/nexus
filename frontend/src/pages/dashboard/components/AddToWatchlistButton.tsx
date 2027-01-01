@@ -1,78 +1,68 @@
 import React, { useState } from 'react';
-import { IconButton, Tooltip, Snackbar } from '@mui/material';
+import { Alert, Box, IconButton, Tooltip, Snackbar } from '@mui/material';
 import BookmarkAddIcon from '@mui/icons-material/BookmarkAdd';
 import DeleteIcon from '@mui/icons-material/Delete';
-import axios from 'axios';
+import type { Watchlist } from '../../../hooks/useWatchlist';
 
-export interface AddToWatchlistButtonProps {
-  token: string;
+interface AddToWatchlistButtonProps {
   symbol: string;
   name: string;
-  onAdded?: ((symbol: string) => void) | undefined;
+  watchlist: Watchlist;
 }
 
-const AddToWatchlistButton: React.FC<AddToWatchlistButtonProps> = ({
-  token,
-  symbol,
-  name,
-  onAdded,
-}) => {
-  const [loading, setLoading] = useState<boolean>(false);
-  const [snackbarOpen, setSnackbarOpen] = useState<boolean>(false);
-  const [subscribed, setSubscribed] = useState<boolean>(false);
-  const [lastAction, setLastAction] = useState<'add' | 'remove'>('add');
-
-  React.useEffect(() => {
-    if (!token || !symbol) return;
-    axios
-      .get(`/api/v1/watchlist`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then((res) => {
-        setSubscribed(res.data.some((item: any) => item.symbol === symbol));
-      });
-  }, [token, symbol]);
+const AddToWatchlistButton: React.FC<AddToWatchlistButtonProps> = ({ symbol, name, watchlist }) => {
+  const [notice, setNotice] = useState<{ message: string; error: boolean } | null>(null);
+  const subscribed = watchlist.tickers.some((item) => item.symbol === symbol);
+  const label = subscribed ? 'Unsubscribe from Watchlist' : 'Add to Watchlist';
 
   const handleToggle = async () => {
-    setLoading(true);
+    setNotice(null);
     try {
-      await axios.post(
-        `/api/v1/watchlist`,
-        { symbol, name },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
-      setLastAction(subscribed ? 'remove' : 'add');
-      // Re-fetch watchlist to get updated state
-      const res = await axios.get(`/api/v1/watchlist`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setSubscribed(res.data.some((item: any) => item.symbol === symbol));
-      setSnackbarOpen(true);
-      if (onAdded) onAdded(symbol);
+      const updated = subscribed
+        ? await watchlist.remove(symbol)
+        : await watchlist.add(symbol, name);
+      if (updated) {
+        setNotice({
+          message: subscribed ? 'Removed from Watchlist' : 'Added to Watchlist',
+          error: false,
+        });
+      }
     } catch {
-      // Optionally handle error
+      setNotice({ message: `Could not update the watchlist for ${symbol}.`, error: true });
     }
-    setLoading(false);
   };
 
   return (
     <>
-      <Tooltip title={subscribed ? 'Unsubscribe from Watchlist' : 'Add to Watchlist'}>
+      <Tooltip title={watchlist.loadError ? 'Watchlist unavailable' : label}>
         <span>
-          <IconButton onClick={handleToggle} disabled={loading || !token}>
+          <IconButton
+            aria-label={label}
+            onClick={() => void handleToggle()}
+            disabled={watchlist.loading || watchlist.loadError || watchlist.updating}
+          >
             {subscribed ? <DeleteIcon /> : <BookmarkAddIcon />}
           </IconButton>
         </span>
       </Tooltip>
-      <Snackbar
-        open={snackbarOpen}
-        autoHideDuration={2000}
-        onClose={() => setSnackbarOpen(false)}
-        message={lastAction === 'add' ? 'Added to Watchlist' : 'Removed from Watchlist'}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
-      />
+      <Box role="status" aria-atomic="true" sx={{ position: 'absolute' }}>
+        {notice && (
+          <Snackbar
+            open
+            autoHideDuration={notice.error ? null : 2000}
+            onClose={() => setNotice(null)}
+            anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+          >
+            <Alert
+              severity={notice.error ? 'error' : 'success'}
+              role="presentation"
+              onClose={() => setNotice(null)}
+            >
+              {notice.message}
+            </Alert>
+          </Snackbar>
+        )}
+      </Box>
     </>
   );
 };

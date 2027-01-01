@@ -1,5 +1,5 @@
 import React from 'react';
-import { Card, CardContent, Typography, Box, CircularProgress } from '@mui/material';
+import { Card, CardContent, Typography, Box } from '@mui/material';
 
 interface OverallSentiment {
   label: string;
@@ -12,23 +12,15 @@ interface OverallSentiment {
 
 interface OverallSignalCardProps {
   overallSentiment: OverallSentiment | null;
-  loading?: boolean;
-  error?: string | null;
 }
 
-const OverallSignalCard: React.FC<OverallSignalCardProps> = ({
-  overallSentiment,
-  loading,
-  error,
-}) => {
+const OverallSignalCard: React.FC<OverallSignalCardProps> = ({ overallSentiment }) => {
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent>
         <Typography variant="h6" gutterBottom>
           Overall Sentiment Signal
         </Typography>
-        {loading && <CircularProgress size={24} />}
-        {error && <Typography color="error">{error}</Typography>}
         {overallSentiment ? (
           <Box>
             <Typography

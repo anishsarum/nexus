@@ -22,6 +22,7 @@ const Portfolio: React.FC = () => {
 
   return (
     <Box
+      component="main"
       sx={{
         maxWidth: 600,
         mx: 'auto',
@@ -58,8 +59,8 @@ const Portfolio: React.FC = () => {
       {portfolio && portfolio.holdings && portfolio.holdings.length > 0 && (
         <>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-            Holding values are indicative. Sell All uses the verified close of the latest
-            completed exchange session.
+            Holding values are indicative. Sell All uses the verified close of the latest completed
+            exchange session.
           </Typography>
           <Holdings
             holdings={portfolio.holdings}

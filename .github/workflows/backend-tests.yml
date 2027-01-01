@@ -53,4 +53,4 @@ jobs:
       - run: npm exec -- tsc -p tsconfig.app.json --noEmit
       - run: npm run build
       - run: npm exec -- playwright-core install --with-deps chromium
-      - run: node --test test/*.test.mjs
+      - run: node --test test/*.test.mjs tests/nexus-4/dashboard-smoke.cjs

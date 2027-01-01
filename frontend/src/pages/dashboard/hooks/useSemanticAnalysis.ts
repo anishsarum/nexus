@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import useDashboardRequest, { isRecord } from './useDashboardRequest';
 
 interface NewsItem {
   headline: string;
@@ -27,42 +27,46 @@ interface OverallSentiment {
 interface SemanticAnalysisResult {
   recent_news: NewsItem[];
   overall_sentiment: OverallSentiment | null;
-  error?: string | null;
 }
+
+const hasScores = (value: unknown) =>
+  isRecord(value) &&
+  ['negative', 'neutral', 'positive'].every(
+    (key) => typeof value[key] === 'number' && Number.isFinite(value[key])
+  );
+const isNewsItem = (item: unknown) =>
+  isRecord(item) &&
+  typeof item.headline === 'string' &&
+  typeof item.source === 'string' &&
+  typeof item.url === 'string' &&
+  typeof item.datetime === 'number' &&
+  isRecord(item.finbert_sentiment) &&
+  typeof item.finbert_sentiment.sentiment === 'string' &&
+  hasScores(item.finbert_sentiment.scores);
+const isSemanticAnalysis = (value: unknown): value is SemanticAnalysisResult => {
+  if (!isRecord(value) || !Array.isArray(value.recent_news) || !value.recent_news.every(isNewsItem))
+    return false;
+  const overall = value.overall_sentiment;
+  return (
+    overall === null ||
+    (isRecord(overall) && typeof overall.label === 'string' && hasScores(overall.scores))
+  );
+};
 
 const useSemanticAnalysis = (
   symbol: string,
   recentCount: number = 5,
   overallCount: number = 20
 ) => {
-  const [result, setResult] = useState<SemanticAnalysisResult>({
-    recent_news: [],
-    overall_sentiment: null,
+  const params = new URLSearchParams({
+    symbol,
+    recent_count: String(recentCount),
+    overall_count: String(overallCount),
   });
-  const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    if (!symbol) return;
-    setLoading(true);
-    setResult({ recent_news: [], overall_sentiment: null });
-    fetch(
-      `/pyapi/api/semantic-analysis?symbol=${encodeURIComponent(symbol)}&recent_count=${recentCount}&overall_count=${overallCount}`
-    )
-      .then((res) => res.json())
-      .then((data) => {
-        setResult({
-          recent_news: data.recent_news ?? [],
-          overall_sentiment: data.overall_sentiment ?? null,
-          error: data.error ?? null,
-        });
-      })
-      .catch((err) => {
-        setResult({ recent_news: [], overall_sentiment: null, error: err.message });
-      })
-      .finally(() => setLoading(false));
-  }, [symbol, recentCount, overallCount]);
-
-  return { ...result, loading };
+  return useDashboardRequest(
+    symbol ? `/pyapi/api/semantic-analysis?${params}` : null,
+    isSemanticAnalysis
+  );
 };
 
 export default useSemanticAnalysis;

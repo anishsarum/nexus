@@ -1,5 +1,5 @@
 import React from 'react';
-import { Autocomplete, TextField, Alert } from '@mui/material';
+import { Autocomplete, TextField, Alert, Box, Typography } from '@mui/material';
 
 interface TickerSearchBarProps {
   tickerList: string[];
@@ -7,7 +7,7 @@ interface TickerSearchBarProps {
   tickerError: string | null;
   symbol: string;
   inputValue: string;
-  setInputValue: (val: string) => void;
+  onInputChange: (value: string) => void;
   onSymbolChange: (symbol: string) => void;
 }
 
@@ -17,26 +17,19 @@ const TickerSearchBar: React.FC<TickerSearchBarProps> = ({
   tickerError,
   symbol,
   inputValue,
-  setInputValue,
+  onInputChange,
   onSymbolChange,
 }) => {
   return (
-    <>
+    <Box sx={{ minWidth: 0 }}>
       <Autocomplete
         freeSolo
         options={tickerList}
-        value={symbol}
+        value={symbol || null}
         inputValue={inputValue}
+        onInputChange={(_event, value) => onInputChange(value.toUpperCase())}
         loading={tickerLoading}
-        onInputChange={(_event, newInputValue) => {
-          setInputValue(newInputValue.toUpperCase());
-        }}
-        onChange={(_event, newValue) => {
-          if (newValue && onSymbolChange) {
-            onSymbolChange(newValue);
-            setInputValue(newValue);
-          }
-        }}
+        onChange={(_event, newValue) => onSymbolChange(newValue?.trim().toUpperCase() ?? '')}
         renderInput={(params) => {
           const { InputLabelProps, ...rest } = params;
           return (
@@ -49,10 +42,16 @@ const TickerSearchBar: React.FC<TickerSearchBarProps> = ({
             />
           );
         }}
-        sx={{ flex: 2 }}
       />
-      {tickerError && <Alert severity="error">{tickerError}</Alert>}
-    </>
+      <Box role="status" aria-atomic="true">
+        {tickerLoading && <Typography variant="caption">Loading ticker suggestions…</Typography>}
+        {tickerError && (
+          <Alert role="presentation" severity="warning">
+            {tickerError}. You can still enter a symbol.
+          </Alert>
+        )}
+      </Box>
+    </Box>
   );
 };
 

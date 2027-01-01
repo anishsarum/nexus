@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppBar, Toolbar, Button, Typography } from '@mui/material';
+import { AppBar, Toolbar, Button, Typography, Box } from '@mui/material';
 import { Link, NavLink } from 'react-router-dom';
 
 interface TopBarProps {
@@ -8,28 +8,34 @@ interface TopBarProps {
 }
 
 const TopBar: React.FC<TopBarProps> = ({ onLogout, nextOpenMode }) => (
-  <AppBar position="fixed" color="default" elevation={1}>
-    <Toolbar sx={{ overflowX: 'auto' }}>
+  <AppBar position="sticky" color="default" elevation={1}>
+    <Toolbar sx={{ flexWrap: 'wrap', gap: 1, py: 1 }}>
       <Typography variant="h6" sx={{ flexGrow: 1 }}>
         Trading Platform
       </Typography>
-      {!nextOpenMode && (
-        <Button component={Link} to="/portfolio" color="primary" sx={{ mr: 2 }}>
-          Portfolio
+      <Box
+        component="nav"
+        aria-label="Trading platform"
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: { xs: 0.5, sm: 1 } }}
+      >
+        {!nextOpenMode && (
+          <Button component={Link} to="/portfolio" color="primary">
+            Portfolio
+          </Button>
+        )}
+        <Button component={Link} to="/dashboard" color="primary">
+          Dashboard
         </Button>
-      )}
-      <Button component={Link} to="/dashboard" color="primary" sx={{ mr: 2 }}>
-        Dashboard
-      </Button>
-      <Button component={NavLink} to="/replay" color="primary" sx={{ mr: 2 }}>
-        Replay
-      </Button>
-      <Button component={NavLink} to="/next-open" color="primary" sx={{ mr: 2, flexShrink: 0 }}>
-        Next-open
-      </Button>
-      <Button onClick={onLogout} color="secondary" variant="outlined">
-        Logout
-      </Button>
+        <Button component={NavLink} to="/replay" color="primary">
+          Replay
+        </Button>
+        <Button component={NavLink} to="/next-open" color="primary">
+          Next-open
+        </Button>
+        <Button onClick={onLogout} color="secondary" variant="outlined">
+          Logout
+        </Button>
+      </Box>
     </Toolbar>
   </AppBar>
 );
