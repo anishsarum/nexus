@@ -1,108 +1,85 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Alert,
   Box,
+  Button,
   List,
+  ListItem,
   ListItemText,
   Typography,
   IconButton,
-  CircularProgress,
   ListItemButton,
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
-import axios from 'axios';
-
-interface Ticker {
-  symbol: string;
-  name?: string;
-}
+import type { Watchlist } from '../hooks/useWatchlist';
 
 interface WatchlistSidebarProps {
-  token: string;
-  onSelectTicker?: (symbol: string) => void;
-  refreshKey?: any;
+  watchlist: Watchlist;
+  onSelectTicker: (symbol: string) => void;
 }
 
-const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({
-  token,
-  onSelectTicker,
-  refreshKey,
-}) => {
-  const [tickers, setTickers] = useState<Ticker[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
+const WatchlistSidebar: React.FC<WatchlistSidebarProps> = ({ watchlist, onSelectTicker }) => {
+  const [removeError, setRemoveError] = useState('');
   const navigate = useNavigate();
+  const { tickers, loading, loadError, updating, remove, retry } = watchlist;
 
-  useEffect(() => {
-    if (!token) return;
-    setLoading(true);
-    axios
-      .get(`/api/v1/watchlist`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then((res) => {
-        setTickers(res.data);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [token, refreshKey]);
-
-  const handleDelete = (symbol: string) => {
-    axios
-      .delete(`/api/v1/watchlist/${symbol}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      .then((res) => setTickers(res.data));
+  const handleDelete = async (symbol: string) => {
+    setRemoveError('');
+    try {
+      await remove(symbol);
+    } catch {
+      setRemoveError(`Could not remove ${symbol} from the watchlist.`);
+    }
   };
 
   return (
-    <Box
-      sx={{
-        width: 240,
-        p: 2,
-        bgcolor: '#fafafa',
-        height: '100vh',
-        borderRight: '1px solid #eee',
-        overflow: 'auto',
-      }}
-    >
-      <Typography variant="h6" gutterBottom>
+    <Box sx={{ p: 2, overflowWrap: 'anywhere' }}>
+      <Typography variant="h6" component="h2" gutterBottom>
         Watchlist
       </Typography>
-      {/* Add extra top padding before the list */}
-      <Box sx={{ pt: 3 }}>
-        {loading ? (
-          <CircularProgress />
+      <Box role="status" aria-atomic="true">
+        {loading && <Typography>Loading watchlist…</Typography>}
+        {(loadError || removeError) && (
+          <Alert role="presentation" severity="error">
+            {loadError ? 'Could not load the watchlist.' : removeError}
+          </Alert>
+        )}
+      </Box>
+      {loadError && <Button onClick={retry}>Retry watchlist</Button>}
+      {!loading &&
+        !loadError &&
+        (tickers.length === 0 ? (
+          <Typography>No tickers subscribed.</Typography>
         ) : (
-          <List>
-            {tickers.length === 0 ? (
-              <ListItemButton disabled>
-                <ListItemText primary="No tickers subscribed." />
-              </ListItemButton>
-            ) : (
-              tickers.map((ticker) => (
-                <ListItemButton
-                  key={ticker.symbol}
-                  onClick={() => {
-                    if (onSelectTicker) onSelectTicker(ticker.symbol);
-                    navigate('/dashboard');
-                  }}
-                >
-                  <ListItemText primary={ticker.symbol} secondary={ticker.name} />
+          <List disablePadding>
+            {tickers.map((ticker) => (
+              <ListItem
+                key={ticker.symbol}
+                disablePadding
+                secondaryAction={
                   <IconButton
                     edge="end"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDelete(ticker.symbol);
-                    }}
+                    aria-label={`Remove ${ticker.symbol} from watchlist`}
+                    disabled={updating}
+                    onClick={() => void handleDelete(ticker.symbol)}
                   >
                     <DeleteIcon />
                   </IconButton>
+                }
+              >
+                <ListItemButton
+                  onClick={() => {
+                    navigate('/dashboard');
+                    onSelectTicker(ticker.symbol);
+                  }}
+                >
+                  <ListItemText primary={ticker.symbol} secondary={ticker.name} />
                 </ListItemButton>
-              ))
-            )}
+              </ListItem>
+            ))}
           </List>
-        )}
-      </Box>
+        ))}
     </Box>
   );
 };

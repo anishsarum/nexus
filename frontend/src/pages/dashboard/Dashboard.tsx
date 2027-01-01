@@ -3,7 +3,7 @@ import PriceCard from './components/PriceCard';
 import InfoCard from './components/InfoCard';
 import HistoryChart from './components/HistoryChart';
 import TradeForm from './components/TradeForm';
-import { Box, Typography, Alert, Stack } from '@mui/material';
+import { Box, Typography, Alert } from '@mui/material';
 import useSemanticAnalysis from './hooks/useSemanticAnalysis';
 import useStockData from './hooks/useStockData';
 import TickerSearchBar from './components/TickerSearchBar';
@@ -11,125 +11,148 @@ import DateRangePicker from './components/DateRangePicker';
 import useTickerList from './hooks/useTickerList';
 import NewsCard from './components/NewsCard';
 import OverallSignalCard from './components/OverallSignalCard';
+import type { Watchlist } from '../../hooks/useWatchlist';
 
 interface DashboardProps {
   token: string;
   nextOpenMode: boolean;
   symbol: string;
-  onWatchlistRefresh: () => void;
+  watchlist: Watchlist;
   onSymbolChange: (symbol: string) => void;
+}
+
+function DataStatus({
+  label,
+  status,
+  error,
+}: {
+  label: string;
+  status: string;
+  error?: string | null;
+}) {
+  return (
+    <Box role="status" aria-atomic="true" sx={{ '&:not(:empty)': { mb: 2 } }}>
+      {status === 'loading' && <Typography>Loading {label}…</Typography>}
+      {status === 'error' && (
+        <Alert role="presentation" severity="error">
+          Could not load {label}
+          {error ? `: ${error}` : '.'}
+        </Alert>
+      )}
+    </Box>
+  );
 }
 
 const Dashboard: React.FC<DashboardProps> = ({
   token,
   nextOpenMode,
   symbol,
-  onWatchlistRefresh,
+  watchlist,
   onSymbolChange,
 }) => {
-  const today = new Date().toISOString().slice(0, 10);
-  const oneMonthAgo = new Date();
-  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
-  const defaultStartDate = oneMonthAgo.toISOString().slice(0, 10);
-
   const [showJson, setShowJson] = useState(false);
-  const [startDate, setStartDate] = useState(defaultStartDate);
-  const [endDate, setEndDate] = useState(today);
-
-  const { price, info, history, loading, error } = useStockData({
-    symbol,
-    startDate,
-    endDate,
+  const [startDate, setStartDate] = useState(() => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() - 30);
+    return date.toISOString().slice(0, 10);
   });
+  const [endDate, setEndDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const validRange = Boolean(startDate && endDate && startDate < endDate);
+  const rangeError =
+    !startDate || !endDate
+      ? 'Enter a start date and an end date.'
+      : !validRange
+        ? 'End date must be after the start date.'
+        : '';
 
+  const { price, info, history } = useStockData({ symbol, startDate, endDate, validRange });
   const { tickerList, tickerLoading, tickerError } = useTickerList();
-
+  const semantic = useSemanticAnalysis(symbol);
   const [tickerDraft, setTickerDraft] = useState({ symbol, value: symbol });
   const inputValue = tickerDraft.symbol === symbol ? tickerDraft.value : symbol;
   const tickerConfirmed = inputValue.trim().toUpperCase() === symbol;
 
-  const {
-    recent_news,
-    overall_sentiment,
-    error: semanticError,
-    loading: semanticLoading,
-  } = useSemanticAnalysis(symbol);
-
   return (
-    <Box sx={{ display: 'flex' }}>
+    <Box
+      component="main"
+      aria-labelledby="dashboard-heading"
+      sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+    >
+      <Typography id="dashboard-heading" component="h1" variant="h4" sx={{ mb: 2 }}>
+        Market Dashboard
+      </Typography>
       <Box
         sx={{
-          maxWidth: 600,
-          mx: 'auto',
-          mt: 4,
-          fontFamily: 'sans-serif',
-          flex: 1,
-          minWidth: 0,
+          mb: 2,
+          display: 'grid',
+          gap: 2,
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'minmax(0, 1fr) auto' },
         }}
       >
-        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-          <Typography variant="h4">Market Dashboard</Typography>
-        </Stack>
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
-          <TickerSearchBar
-            tickerList={tickerList}
-            tickerLoading={tickerLoading}
-            tickerError={tickerError}
-            symbol={symbol}
-            inputValue={inputValue}
-            setInputValue={(value) => setTickerDraft({ symbol, value })}
-            onSymbolChange={onSymbolChange}
-          />
-          <DateRangePicker
-            startDate={startDate}
-            endDate={endDate}
-            setStartDate={setStartDate}
-            setEndDate={setEndDate}
-          />
-        </Stack>
-        {loading && <Typography>Loading...</Typography>}
-        {error && error.length > 0 && (
-          <Alert severity="error" sx={{ mb: 2 }}>
-            {error.map((errMsg: string, idx: number) => (
-              <div key={idx}>{errMsg}</div>
-            ))}
-          </Alert>
-        )}
-        <PriceCard price={price ? { price: price.price, date: price.date } : null} />
-        <InfoCard info={info} symbol={symbol} token={token} onAdded={onWatchlistRefresh} />
-        {symbol && (
-          <NewsCard news={recent_news} loading={semanticLoading} error={semanticError ?? null} />
-        )}
-        {symbol && (
-          <OverallSignalCard
-            overallSentiment={overall_sentiment}
-            loading={semanticLoading}
-            error={semanticError ?? null}
-          />
-        )}
-        {symbol && !nextOpenMode && !tickerConfirmed && (
-          <Typography role="status" sx={{ mb: 2 }}>
-            Select or confirm the ticker before placing an order.
-          </Typography>
-        )}
-        {symbol && !nextOpenMode && tickerConfirmed && (
-          <TradeForm
-            key={symbol}
-            symbol={symbol}
-            token={token}
-            displayPrice={
-              price &&
-              (typeof price.price === 'object' ? Object.values(price.price)[0] : price.price)
-            }
-          />
-        )}
-        <HistoryChart
-          history={history ?? []}
+        <TickerSearchBar
+          tickerList={tickerList}
+          tickerLoading={tickerLoading}
+          tickerError={tickerError}
           symbol={symbol}
-          showJson={showJson}
-          setShowJson={setShowJson}
+          inputValue={inputValue}
+          onInputChange={(value) => setTickerDraft({ symbol, value })}
+          onSymbolChange={onSymbolChange}
+        />
+        <DateRangePicker
+          startDate={startDate}
+          endDate={endDate}
+          setStartDate={setStartDate}
+          setEndDate={setEndDate}
+          error={rangeError}
         />
       </Box>
+      {!symbol && (
+        <Typography>Select a ticker from the watchlist or enter a stock symbol.</Typography>
+      )}
+      <DataStatus label={`current price for ${symbol}`} {...price} />
+      {price.status === 'success' && <PriceCard price={price.data} />}
+      <DataStatus label={`company information for ${symbol}`} {...info} />
+      {info.status === 'success' && (
+        <InfoCard key={`info:${symbol}`} info={info.data} symbol={symbol} watchlist={watchlist} />
+      )}
+      <DataStatus label={`news and sentiment for ${symbol}`} {...semantic} />
+      {semantic.status === 'success' && (
+        <>
+          <NewsCard news={semantic.data.recent_news ?? []} />
+          <OverallSignalCard overallSentiment={semantic.data.overall_sentiment ?? null} />
+        </>
+      )}
+      {symbol && !nextOpenMode && !tickerConfirmed && (
+        <Typography role="status" sx={{ mb: 2 }}>
+          Select or confirm the ticker before placing an order.
+        </Typography>
+      )}
+      {symbol && !nextOpenMode && tickerConfirmed && (
+        <TradeForm
+          key={`trade:${symbol}`}
+          symbol={symbol}
+          token={token}
+          displayPrice={
+            price.status === 'success'
+              ? ((typeof price.data.price === 'object'
+                  ? Object.values(price.data.price)[0]
+                  : price.data.price) ?? null)
+              : null
+          }
+        />
+      )}
+      <DataStatus label={`historical prices for ${symbol}`} {...history} />
+      {history.status === 'success' &&
+        (history.data.history.length ? (
+          <HistoryChart
+            history={history.data.history}
+            symbol={symbol}
+            showJson={showJson}
+            setShowJson={setShowJson}
+          />
+        ) : (
+          <Typography>No historical prices for {symbol} in this date range.</Typography>
+        ))}
     </Box>
   );
 };

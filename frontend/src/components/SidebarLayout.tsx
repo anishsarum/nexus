@@ -1,67 +1,66 @@
-import React, { useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { Box, IconButton, useMediaQuery, useTheme } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import WatchlistSidebar from './WatchlistSidebar';
+import type { Watchlist } from '../hooks/useWatchlist';
 
 interface SidebarLayoutProps {
   children: ReactNode;
-  token: string;
+  watchlist: Watchlist;
   onSelectTicker: (symbol: string) => void;
-  refreshKey: number;
 }
 
-const SidebarLayout: React.FC<SidebarLayoutProps> = ({
-  children,
-  token,
-  onSelectTicker,
-  refreshKey,
-}) => {
+const SidebarLayout: React.FC<SidebarLayoutProps> = ({ children, watchlist, onSelectTicker }) => {
   const theme = useTheme();
-  const narrow = useMediaQuery(theme.breakpoints.down('md'));
-  const [sidebarPreference, setSidebarPreference] = useState<boolean>();
-  const sidebarOpen = sidebarPreference ?? !narrow;
+  const compact = useMediaQuery(theme.breakpoints.down('md'));
+  const [sidebarOverride, setSidebarOverride] = useState<boolean | null>(null);
+  const sidebarOpen = sidebarOverride ?? !compact;
+  const sidebarId = useId();
+  const contentRef = useRef<InstanceType<typeof globalThis.HTMLDivElement>>(null);
+
+  const selectTicker = (symbol: string) => {
+    onSelectTicker(symbol);
+    if (compact) {
+      setSidebarOverride(false);
+      contentRef.current?.focus();
+    }
+  };
 
   return (
-    <Box sx={{ display: 'flex', position: 'relative', height: '100vh', overflow: 'hidden' }}>
-      {sidebarOpen && (
+    <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', color: 'text.primary' }}>
+      <IconButton
+        onClick={() => setSidebarOverride(!sidebarOpen)}
+        sx={{ m: 1 }}
+        aria-label={sidebarOpen ? 'Hide watchlist' : 'Show watchlist'}
+        aria-expanded={sidebarOpen}
+        aria-controls={sidebarId}
+      >
+        <MenuIcon />
+      </IconButton>
+      <Box sx={{ display: { xs: 'block', md: 'flex' }, alignItems: 'stretch' }}>
         <Box
+          id={sidebarId}
+          component="aside"
+          aria-label="Watchlist"
+          hidden={!sidebarOpen}
           sx={{
-            minWidth: 220,
-            position: { xs: 'absolute', md: 'static' },
-            zIndex: { xs: 9, md: 'auto' },
-            top: { xs: 56, sm: 64 },
-            bottom: 0,
-            pt: { xs: 6, md: 0 },
-            borderRight: '1px solid #eee',
-            bgcolor: '#fafafa',
-            overflow: 'auto',
+            width: { md: 240 },
+            flexShrink: 0,
+            borderRight: { md: 1 },
+            borderBottom: { xs: 1, md: 0 },
+            borderColor: 'divider',
+            bgcolor: 'background.paper',
           }}
         >
-          <WatchlistSidebar token={token} refreshKey={refreshKey} onSelectTicker={onSelectTicker} />
+          {sidebarOpen && <WatchlistSidebar watchlist={watchlist} onSelectTicker={selectTicker} />}
         </Box>
-      )}
-      <Box
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          position: 'relative',
-          height: '100vh',
-          overflow: 'auto',
-        }}
-      >
-        <IconButton
-          onClick={() => setSidebarPreference(!sidebarOpen)}
-          sx={{ position: 'absolute', top: { xs: 58, sm: 66 }, left: 8, zIndex: 10 }}
-          aria-expanded={sidebarOpen}
-          aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-        >
-          <MenuIcon />
-        </IconButton>
-        <Box sx={{ ml: sidebarOpen ? 0 : 0, mt: 2 }}>{children}</Box>
+        <Box ref={contentRef} tabIndex={-1} sx={{ flex: 1, minWidth: 0, py: 2 }}>
+          {children}
+        </Box>
       </Box>
     </Box>
   );
 };
 
 export default SidebarLayout;
-import type { ReactNode } from 'react';

@@ -13,7 +13,7 @@ import {
 import type { FC } from 'react';
 
 interface HistoryChartProps {
-  history: Array<Record<string, any>>;
+  history: Array<Record<string, string | number | null>>;
   symbol: string;
   showJson: boolean;
   setShowJson: React.Dispatch<React.SetStateAction<boolean>>;
@@ -54,8 +54,10 @@ const HistoryChart: FC<HistoryChartProps> = ({ history, symbol, showJson, setSho
         {showJson && (
           <Box
             component="pre"
+            tabIndex={0}
+            aria-label="Raw historical prices"
             sx={{
-              background: '#f4f4f4',
+              bgcolor: 'action.hover',
               p: 2,
               mt: 2,
               borderRadius: 1,

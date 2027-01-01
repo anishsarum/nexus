@@ -1,27 +1,18 @@
-import { useState, useEffect } from 'react';
+import useDashboardRequest, { isRecord } from './useDashboardRequest';
+
+const isTickerList = (value: unknown): value is { symbol: string }[] =>
+  Array.isArray(value) && value.every((item) => isRecord(item) && typeof item.symbol === 'string');
 
 export default function useTickerList() {
-  const [tickerList, setTickerList] = useState<string[]>([]);
-  const [tickerLoading, setTickerLoading] = useState<boolean>(true);
-  const [tickerError, setTickerError] = useState<string | null>(null);
+  const request = useDashboardRequest('/pyapi/api/tickers', isTickerList);
+  const tickers = request.status === 'success' ? request.data : null;
 
-  useEffect(() => {
-    setTickerLoading(true);
-    fetch('/pyapi/api/tickers')
-      .then((res) => res.json())
-      .then((data) => {
-        if (Array.isArray(data)) {
-          setTickerList(data.map((t: any) => t.symbol));
-        } else {
-          setTickerError('Failed to load ticker list');
-        }
-        setTickerLoading(false);
-      })
-      .catch(() => {
-        setTickerError('Failed to load ticker list');
-        setTickerLoading(false);
-      });
-  }, []);
-
-  return { tickerList, tickerLoading, tickerError };
+  return {
+    tickerList: tickers?.map(({ symbol }) => symbol) ?? [],
+    tickerLoading: request.status === 'loading',
+    tickerError:
+      request.status === 'error' || (request.status === 'success' && !tickers)
+        ? 'Could not load ticker suggestions'
+        : null,
+  };
 }
