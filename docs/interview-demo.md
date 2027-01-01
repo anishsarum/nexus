@@ -38,6 +38,22 @@ configure. CI runs the same integration script after building the backend.
    Use `npm run replay:demo` from `backend/` for the full replay report without
    Docker. The replay has its own fixture and starting portfolio.
 
+## Synthetic browser checks (NEXUS-26)
+
+From `frontend/`, run `npm ci`, `npm exec -- playwright-core install chromium`,
+then `npm run test:manual-orders`. On Linux CI, add `--with-deps` to the browser
+install command. To use an already installed Microsoft Edge instead, set
+`BROWSER_CHANNEL=msedge` before running the test script.
+
+The tests start Vite on loopback with API proxies disabled. They seed a fake
+session and intercept requests in the browser, so no backend, credentials, or
+market-data provider is needed. Dashboard Buy and Sell and portfolio Sell All
+receive `503 QUOTE_UNAVAILABLE`, then retry with the same order ID and show the
+server receipt (`$123.07` per share and the exchange session date) instead of
+using the indicative display price. The Sell All case also checks that the
+failed attempt leaves cash and holdings unchanged and retries after a page
+reload. Sell and Sell All run at 320px.
+
 ## Isolation and cleanup
 
 The demo reuses the disposable Mongo replica set from the backend tests and

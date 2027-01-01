@@ -5,11 +5,11 @@ import { formatOrderFill, submitOrder } from '../../portfolio/orders';
 interface TradeFormProps {
   symbol: string;
   token: string;
-  price?: number | null;
+  displayPrice?: number | null;
   onTrade?: (data: Awaited<ReturnType<typeof submitOrder>>) => void;
 }
 
-const TradeForm: React.FC<TradeFormProps> = ({ symbol, token, onTrade, price }) => {
+const TradeForm: React.FC<TradeFormProps> = ({ symbol, token, onTrade, displayPrice }) => {
   const headingId = useId();
   const quantityId = useId();
   const [quantity, setQuantity] = useState('0');
@@ -24,6 +24,7 @@ const TradeForm: React.FC<TradeFormProps> = ({ symbol, token, onTrade, price }) 
 
     const amount = Number(quantity);
     if (!Number.isSafeInteger(amount) || amount < 1) {
+      setSuccess('');
       setError('Enter a positive whole number of shares.');
       quantityInput.current.focus();
       return;
@@ -73,12 +74,18 @@ const TradeForm: React.FC<TradeFormProps> = ({ symbol, token, onTrade, price }) 
             required
             fullWidth
           />
-          {typeof price === 'number' && Number.isFinite(price) && price > 0 && (
-            <Typography variant="subtitle1" sx={{ mt: 1 }}>
-              Indicative total: <b>${(Number(quantity) * price).toFixed(2)}</b>
-            </Typography>
-          )}
-          <Box sx={{ display: 'flex', gap: 2 }}>
+          {typeof displayPrice === 'number' &&
+            Number.isFinite(displayPrice) &&
+            displayPrice > 0 && (
+              <Typography variant="subtitle1">
+                Indicative total: <b>${(Number(quantity) * displayPrice).toFixed(2)}</b>
+              </Typography>
+            )}
+          <Typography variant="body2" color="text.secondary">
+            Display prices are estimates. Paper orders use the verified close of the latest
+            completed exchange session.
+          </Typography>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
             <Button
               variant="contained"
               color="success"
@@ -98,13 +105,15 @@ const TradeForm: React.FC<TradeFormProps> = ({ symbol, token, onTrade, price }) 
               Sell
             </Button>
           </Box>
-          <Box role="status" aria-atomic="true" sx={{ '&:empty': { m: 0 } }}>
-            {loading && <Typography>Submitting order…</Typography>}
+          <Box role="alert" aria-atomic="true" sx={{ '&:empty': { m: 0 } }}>
             {error && (
               <Alert severity="error" role="presentation">
                 {error}
               </Alert>
             )}
+          </Box>
+          <Box role="status" aria-atomic="true" sx={{ '&:empty': { m: 0 } }}>
+            {loading && <Typography>Submitting order…</Typography>}
             {success && (
               <Alert severity="success" role="presentation">
                 {success}

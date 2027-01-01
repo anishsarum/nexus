@@ -28,7 +28,7 @@ export default function useStockData({
   startDate,
   endDate,
 }: UseStockDataProps): UseStockDataResult {
-  const [price, setPrice] = useState<StockPrice | null>(null);
+  const [price, setPrice] = useState<{ symbol: string; value: StockPrice } | null>(null);
   const [info, setInfo] = useState<StockInfo | null>(null);
   const [history, setHistory] = useState<any[] | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -37,6 +37,7 @@ export default function useStockData({
 
   useEffect(() => {
     if (!symbol) return;
+    let current = true;
     setLoading(true);
     setError([]);
     setPrice(null);
@@ -58,18 +59,26 @@ export default function useStockData({
 
     Promise.all([pricePromise, infoPromise, historyPromise])
       .then(([priceResult, infoResult, historyResult]) => {
+        if (!current) return;
         const errors: string[] = [];
         if (priceResult.error) errors.push(priceResult.error);
-        else setPrice(priceResult);
+        else setPrice({ symbol, value: priceResult });
         if (infoResult.error) errors.push(infoResult.error);
         else setInfo(infoResult);
         if (historyResult.error) errors.push(historyResult.error);
         else setHistory(historyResult.history);
         if (errors.length) setError(errors);
       })
-      .catch(() => setError(['Failed to fetch data']))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (current) setError(['Failed to fetch data']);
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
   }, [symbol, token, startDate, endDate]);
 
-  return { price, info, history, loading, error };
+  return { price: price?.symbol === symbol ? price.value : null, info, history, loading, error };
 }

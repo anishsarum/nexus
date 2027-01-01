@@ -44,7 +44,9 @@ const Dashboard: React.FC<DashboardProps> = ({
 
   const { tickerList, tickerLoading, tickerError } = useTickerList();
 
-  const [inputValue, setInputValue] = useState(symbol || '');
+  const [tickerDraft, setTickerDraft] = useState({ symbol, value: symbol });
+  const inputValue = tickerDraft.symbol === symbol ? tickerDraft.value : symbol;
+  const tickerConfirmed = inputValue.trim().toUpperCase() === symbol;
 
   const {
     recent_news,
@@ -62,19 +64,20 @@ const Dashboard: React.FC<DashboardProps> = ({
           mt: 4,
           fontFamily: 'sans-serif',
           flex: 1,
+          minWidth: 0,
         }}
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
           <Typography variant="h4">Market Dashboard</Typography>
         </Stack>
-        <Box sx={{ mb: 2, display: 'flex', gap: 2 }}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} sx={{ mb: 2 }}>
           <TickerSearchBar
             tickerList={tickerList}
             tickerLoading={tickerLoading}
             tickerError={tickerError}
             symbol={symbol}
             inputValue={inputValue}
-            setInputValue={setInputValue}
+            setInputValue={(value) => setTickerDraft({ symbol, value })}
             onSymbolChange={onSymbolChange}
           />
           <DateRangePicker
@@ -83,7 +86,7 @@ const Dashboard: React.FC<DashboardProps> = ({
             setStartDate={setStartDate}
             setEndDate={setEndDate}
           />
-        </Box>
+        </Stack>
         {loading && <Typography>Loading...</Typography>}
         {error && error.length > 0 && (
           <Alert severity="error" sx={{ mb: 2 }}>
@@ -104,11 +107,17 @@ const Dashboard: React.FC<DashboardProps> = ({
             error={semanticError ?? null}
           />
         )}
-        {symbol && !nextOpenMode && (
+        {symbol && !nextOpenMode && !tickerConfirmed && (
+          <Typography role="status" sx={{ mb: 2 }}>
+            Select or confirm the ticker before placing an order.
+          </Typography>
+        )}
+        {symbol && !nextOpenMode && tickerConfirmed && (
           <TradeForm
+            key={symbol}
             symbol={symbol}
             token={token}
-            price={
+            displayPrice={
               price &&
               (typeof price.price === 'object' ? Object.values(price.price)[0] : price.price)
             }

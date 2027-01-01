@@ -43,7 +43,9 @@ const PortfolioRow: React.FC<PortfolioRowProps> = ({
   }
   return (
     <TableRow key={holding.symbol}>
-      <TableCell>{holding.symbol}</TableCell>
+      <TableCell component="th" scope="row">
+        {holding.symbol}
+      </TableCell>
       <TableCell align="right">{holding.quantity}</TableCell>
       <TableCell align="right">${holding.avgPrice.toFixed(2)}</TableCell>
       <TableCell align="right">
@@ -67,7 +69,7 @@ const PortfolioRow: React.FC<PortfolioRowProps> = ({
       <TableCell align="right">
         {priceTime ? (
           <span
-            title={isRecent ? 'Live price' : 'Last close or delayed'}
+            title={isRecent ? 'Recent display price' : 'Last close or delayed'}
             style={{ color: isRecent ? 'green' : 'orange' }}
           >
             {priceTime}

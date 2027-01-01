@@ -28,6 +28,7 @@ const Portfolio: React.FC = () => {
         mt: 4,
         fontFamily: 'sans-serif',
         flex: 1,
+        minWidth: 0,
       }}
     >
       <Typography variant="h4" gutterBottom>
@@ -39,24 +40,34 @@ const Portfolio: React.FC = () => {
           {error}
         </Alert>
       )}
-      {sellError && (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {sellError}
-        </Alert>
-      )}
-      {sellSuccess && (
-        <Alert severity="success" sx={{ mb: 2 }}>
-          {sellSuccess}
-        </Alert>
-      )}
+      <Box role="alert" aria-atomic="true">
+        {sellError && (
+          <Alert severity="error" role="presentation" sx={{ mb: 2 }}>
+            {sellError}
+          </Alert>
+        )}
+      </Box>
+      <Box role="status" aria-atomic="true">
+        {sellSuccess && (
+          <Alert severity="success" role="presentation" sx={{ mb: 2 }}>
+            {sellSuccess}
+          </Alert>
+        )}
+      </Box>
       <PortfolioOverview cash={portfolio?.cash ?? undefined} />
       {portfolio && portfolio.holdings && portfolio.holdings.length > 0 && (
-        <Holdings
-          holdings={portfolio.holdings}
-          valueData={portfolio.valueData}
-          onSellAll={handleSellAll}
-          sellLoading={sellLoading}
-        />
+        <>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+            Holding values are indicative. Sell All uses the verified close of the latest
+            completed exchange session.
+          </Typography>
+          <Holdings
+            holdings={portfolio.holdings}
+            valueData={portfolio.valueData}
+            onSellAll={handleSellAll}
+            sellLoading={sellLoading}
+          />
+        </>
       )}
       {portfolio && (!portfolio.holdings || portfolio.holdings.length === 0) && (
         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>

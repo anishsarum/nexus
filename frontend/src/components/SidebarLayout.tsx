@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, IconButton } from '@mui/material';
+import { Box, IconButton, useMediaQuery, useTheme } from '@mui/material';
 import MenuIcon from '@mui/icons-material/Menu';
 import WatchlistSidebar from './WatchlistSidebar';
 
@@ -16,15 +16,22 @@ const SidebarLayout: React.FC<SidebarLayoutProps> = ({
   onSelectTicker,
   refreshKey,
 }) => {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const theme = useTheme();
+  const narrow = useMediaQuery(theme.breakpoints.down('md'));
+  const [sidebarPreference, setSidebarPreference] = useState<boolean>();
+  const sidebarOpen = sidebarPreference ?? !narrow;
 
   return (
-    <Box sx={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+    <Box sx={{ display: 'flex', position: 'relative', height: '100vh', overflow: 'hidden' }}>
       {sidebarOpen && (
         <Box
           sx={{
             minWidth: 220,
-            height: '100vh',
+            position: { xs: 'absolute', md: 'static' },
+            zIndex: { xs: 9, md: 'auto' },
+            top: { xs: 56, sm: 64 },
+            bottom: 0,
+            pt: { xs: 6, md: 0 },
             borderRight: '1px solid #eee',
             bgcolor: '#fafafa',
             overflow: 'auto',
@@ -36,14 +43,16 @@ const SidebarLayout: React.FC<SidebarLayoutProps> = ({
       <Box
         sx={{
           flex: 1,
+          minWidth: 0,
           position: 'relative',
           height: '100vh',
           overflow: 'auto',
         }}
       >
         <IconButton
-          onClick={() => setSidebarOpen((open) => !open)}
-          sx={{ position: 'absolute', top: 16, left: 16, zIndex: 10 }}
+          onClick={() => setSidebarPreference(!sidebarOpen)}
+          sx={{ position: 'absolute', top: { xs: 58, sm: 66 }, left: 8, zIndex: 10 }}
+          aria-expanded={sidebarOpen}
           aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
         >
           <MenuIcon />
