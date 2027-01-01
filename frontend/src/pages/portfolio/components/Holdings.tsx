@@ -31,16 +31,16 @@ interface HoldingsProps {
 }
 
 const Holdings: React.FC<HoldingsProps> = ({ holdings, valueData, onSellAll, sellLoading }) => (
-  <TableContainer component={Paper} sx={{ mb: 3 }}>
+  <TableContainer component={Paper} role="region" aria-label="Holdings" tabIndex={0} sx={{ mb: 3 }}>
     <Table size="small">
       <TableHead>
         <TableRow>
           <TableCell>Ticker</TableCell>
           <TableCell align="right">Quantity</TableCell>
           <TableCell align="right">Avg Price</TableCell>
-          <TableCell align="right">Current Value</TableCell>
+          <TableCell align="right">Indicative Value</TableCell>
           <TableCell align="right">P/L (%)</TableCell>
-          <TableCell align="right">Price Time</TableCell>
+          <TableCell align="right">Display Price Time</TableCell>
           <TableCell align="right">Sell All</TableCell>
         </TableRow>
       </TableHead>

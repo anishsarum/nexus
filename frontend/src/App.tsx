@@ -46,6 +46,7 @@ const AppContent: React.FC = () => {
             <Box
               sx={{
                 maxWidth: 600,
+                px: 2,
                 mx: 'auto',
                 mt: 4,
                 fontFamily: 'sans-serif',

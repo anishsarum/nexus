@@ -124,7 +124,11 @@ export async function submitOrder(token: string, side: Side, symbol: string, qua
         ? 'Sign in again and retry the same order.'
         : 'Retry the same order.';
     const storageWarning = savedForReload ? '' : ' The retry ID could not be saved for reload.';
-    throw new Error(`${message || 'Order status is unconfirmed.'} ${retry}${storageWarning}`);
+    const failure =
+      status === 503 && response?.data?.code === 'QUOTE_UNAVAILABLE'
+        ? `Verified quote unavailable for ${symbol}. No fill was made.`
+        : message || 'Order status is unconfirmed.';
+    throw new Error(`${failure} ${retry}${storageWarning}`);
   } finally {
     pending.sending = false;
   }
@@ -132,5 +136,8 @@ export async function submitOrder(token: string, side: Side, symbol: string, qua
 
 export function formatOrderFill(fill: OrderFill) {
   const action = fill.side === 'buy' ? 'Bought' : 'Sold';
-  return `${action} ${fill.quantity} ${fill.symbol} @ $${(fill.priceCents / 100).toFixed(2)} (session ${fill.sessionDate})`;
+  const cents = fill.priceCents % 100;
+  const dollars = (fill.priceCents - cents) / 100;
+  const price = `$${dollars}.${String(cents).padStart(2, '0')}`;
+  return `${action} ${fill.quantity} ${fill.symbol} at ${price} per share. Exchange session: ${fill.sessionDate}.`;
 }

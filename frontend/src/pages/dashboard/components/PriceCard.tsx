@@ -21,7 +21,7 @@ const PriceCard: React.FC<PriceCardProps> = ({ price }) => {
   return (
     <Card sx={{ mb: 2 }}>
       <CardContent>
-        <Typography variant="h6">Current Price</Typography>
+        <Typography variant="h6">Indicative Price</Typography>
         <Typography variant="h4" color="primary">
           {displayPrice}
         </Typography>

@@ -52,3 +52,5 @@ jobs:
       - run: npm ci
       - run: npm exec -- tsc -p tsconfig.app.json --noEmit
       - run: npm run build
+      - run: npm exec -- playwright-core install --with-deps chromium
+      - run: node --test test/*.test.mjs
